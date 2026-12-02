@@ -83,6 +83,17 @@ def test_api_health_and_cors_pna():
         assert "x-lab-token" in allowed_hdrs
         assert "tuna-skip-browser-warning" in allowed_hdrs
 
+        opt_fork = client.options(
+            "/api/health",
+            headers={
+                "Origin": "https://other-student-123.github.io",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "x-lab-token",
+            },
+        )
+        assert opt_fork.status_code == 200
+        assert opt_fork.headers.get("access-control-allow-origin") == "https://other-student-123.github.io"
+
 
 def test_api_generate_validation_and_analyze_h1_vs_h0():
     with TestClient(app) as client:

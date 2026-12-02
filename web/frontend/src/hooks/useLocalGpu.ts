@@ -43,6 +43,27 @@ function isRemoteHttpBlockedOnHttps(cleanUrl: string): boolean {
   }
 }
 
+function parseGpuHashLink(): { url: string; token: string } | null {
+  if (typeof window === "undefined") return null;
+  const rawHash = window.location.hash;
+  if (!rawHash || rawHash.length < 2) return null;
+  const params = new URLSearchParams(rawHash.slice(1));
+  const rawGpu = params.get("gpu");
+  if (!rawGpu) return null;
+  try {
+    const parsed = new URL(normalizeBridgeUrl(rawGpu));
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return {
+      url: normalizeBridgeUrl(parsed.toString()),
+      token: (params.get("token") || "").trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function useLocalGpu() {
   const [baseUrl, setBaseUrl] = useState<string>(() => {
     try {
@@ -177,14 +198,35 @@ export function useLocalGpu() {
     [token]
   );
 
-  // Тихий авто-probe только если страница открыта локально из uvicorn (8000) или Vite dev (5173)
+  // Автоподключение по Magic Link (#gpu=...&token=...), при перезагрузке вкладки или локальном хостинге
   useEffect(() => {
+    const fromHash = parseGpuHashLink();
+    if (fromHash) {
+      // Сразу убираем токен из адресной строки, чтобы он не остался в истории браузера
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      setBaseUrl(fromHash.url);
+      setToken(fromHash.token);
+      void probe(fromHash.url, false, fromHash.token);
+      return;
+    }
+
     const host = window.location.hostname;
     const port = window.location.port;
     if ((host === "localhost" || host === "127.0.0.1") && (port === "8000" || port === "5173")) {
       const originUrl = `${window.location.protocol}//${window.location.host}`;
       const candidate = port === "8000" ? originUrl : baseUrl || DEFAULT_GPU_URL;
       void probe(candidate, true);
+      return;
+    }
+
+    try {
+      const savedUrl = normalizeBridgeUrl(sessionStorage.getItem(URL_SESSION_KEY) || "");
+      const savedTok = sessionStorage.getItem(TOKEN_SESSION_KEY) || "";
+      if (savedUrl) {
+        void probe(savedUrl, true, savedTok);
+      }
+    } catch {
+      // игнорируем ограничения sessionStorage
     }
     // Запускаем один раз при монтировании, чтобы не дёргать сервер при каждом нажатии клавиши в токене/URL
     // eslint-disable-next-line react-hooks/exhaustive-deps

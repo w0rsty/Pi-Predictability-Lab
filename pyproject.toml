@@ -35,9 +35,12 @@ web = [
     "onnxruntime>=1.19.0",
 ]
 
+[project.scripts]
+pi-lab-gpu = "web.connect_gpu:main"
+
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["src*"]
+include = ["src*", "web*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

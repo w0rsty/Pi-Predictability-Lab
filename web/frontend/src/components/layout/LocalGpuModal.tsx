@@ -18,9 +18,9 @@ interface LocalGpuModalProps {
   onDisconnect: () => void;
 }
 
-const LAUNCH_CMD = "uvicorn web.server:app --host 127.0.0.1 --port 8000";
-const TUNNEL_CMD =
-  'LAB_API_TOKEN="my-secret" uvicorn web.server:app --host 127.0.0.1 --port 8000 && tuna http 8000';
+const LAUNCH_CMD = "./connect_gpu.sh --open";
+const AUTOSTART_CMD = "./connect_gpu.sh --install-autostart";
+const WIN_LAUNCH_CMD = "connect_gpu.bat --open";
 
 export function LocalGpuModal({
   open,
@@ -134,8 +134,8 @@ export function LocalGpuModal({
         </p>
 
         <div>
-          <div className="mb-1.5 font-sans text-xs font-medium text-[var(--ink-2)]">
-            1. Запуск моста из корня репозитория
+          <div className="mb-1.5 flex items-center justify-between font-sans text-xs font-medium text-[var(--ink-2)]">
+            <span>1. Запуск моста из корня репозитория (Linux / macOS / Windows)</span>
           </div>
           <div className="flex items-center justify-between gap-2 rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg-alt)] px-3 py-2 font-mono text-xs">
             <code className="overflow-x-auto whitespace-nowrap text-[var(--ink)]">
@@ -150,11 +150,27 @@ export function LocalGpuModal({
               {copied ? "Скопировано" : "Копировать"}
             </button>
           </div>
+          <div className="mt-1.5 font-mono text-[10px] text-[var(--ink-muted)]">
+            Windows: <code>{WIN_LAUNCH_CMD}</code> · без туннеля на этом же ПК:{" "}
+            <code>./connect_gpu.sh --local --open</code>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
           <label className="font-sans text-xs font-medium text-[var(--ink-2)]">
-            2. Адрес FastAPI-моста (локальный или HTTPS-туннель)
+            <div className="flex items-center justify-between gap-2">
+              <span>2. Адрес FastAPI-моста (локальный или HTTPS-туннель)</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeBaseUrl("http://127.0.0.1:8000");
+                  void onConnect("http://127.0.0.1:8000", token);
+                }}
+                className="rounded-[3px] border border-[var(--rule)] bg-[var(--bg-alt)] px-2 py-0.5 font-mono text-[10px] font-normal text-[var(--ink-2)] hover:text-[var(--ink)]"
+              >
+                Этот ПК (127.0.0.1:8000)
+              </button>
+            </div>
             <div className="mt-1.5 flex gap-2">
               <input
                 type="url"
@@ -198,29 +214,28 @@ export function LocalGpuModal({
 
         <details className="rounded-[4px] border border-[var(--rule)] bg-[var(--bg-alt)]/60 px-3 py-2 text-xs">
           <summary className="cursor-pointer font-sans font-medium text-[var(--ink-2)] hover:text-[var(--ink)]">
-            Подключение к домашнему ПК через туннель (Tuna / cloudflared / Tailscale)
+            Автозапуск и бесплатные туннели (без платной подписки)
           </summary>
           <div className="mt-2.5 space-y-2 text-[11px] leading-relaxed text-[var(--ink-2)]">
             <p>
-              На домашнем компьютере с GPU запустите мост с секретным токеном и откройте
-              обратный HTTPS-туннель:
+              Скрипт <code className="font-mono text-[var(--ink)]">connect_gpu</code> сам поднимает FastAPI с токеном, подбирает рабочий бесплатный туннель (<code className="font-mono">tailscale → tuna → cloudflared → ngrok → ssh</code>), обходит заглушку бесплатного Tuna и выдаёт ссылку автоподключения в 1 клик.
             </p>
             <div className="flex items-center justify-between gap-2 rounded-[4px] border border-[var(--rule)] bg-[var(--bg)] px-2.5 py-1.5 font-mono text-[10px]">
               <code className="overflow-x-auto whitespace-nowrap text-[var(--ink)]">
-                {TUNNEL_CMD}
+                {AUTOSTART_CMD}
               </code>
               <button
                 type="button"
-                onClick={() => void handleCopy(TUNNEL_CMD, true)}
+                onClick={() => void handleCopy(AUTOSTART_CMD, true)}
                 className="shrink-0 text-[var(--ink-2)] hover:text-[var(--ink)]"
-                title="Скопировать команду запуска с токеном"
+                title="Скопировать команду автозапуска"
               >
                 {copiedTunnel ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
               </button>
             </div>
             <p className="font-mono text-[10px] text-[var(--ink-muted)]">
-              Альтернативы: <code>cloudflared tunnel --url http://127.0.0.1:8000</code> или{" "}
-              <code>tailscale funnel 8000</code>
+              Статус и ссылка в любой момент: <code>./connect_gpu.sh --status</code> · удаление:{" "}
+              <code>./connect_gpu.sh --uninstall-autostart</code>
             </p>
           </div>
         </details>

@@ -42,22 +42,23 @@ python web/export_static_data.py
 python web/export_onnx_models.py
 ```
 
-## 4. Подключение своей видеокарты к публичному сайту (GitHub Pages)
+## 4. Подключение своей видеокарты к публичному сайту (в 1 клик)
 
-1. Откройте публичную витрину на `https://w0rsty.github.io/Pi-Predictability-Lab/`.
-2. Локально запустите мост: `uvicorn web.server:app --host 127.0.0.1 --port 8000`.
-3. В шапке сайта нажмите кнопку подключения GPU и подтвердите `http://127.0.0.1:8000`. Сервер отдаёт заголовки `CORS` и `Access-Control-Allow-Private-Network: true`, поэтому браузер безопасно связывает публичную страницу с вашим локальным процессом без загрузки данных вовне.
+Для запуска на вашем ПК или у любого другого пользователя подготовлен кроссплатформенный скрипт `connect_gpu` ([`web/connect_gpu.py`](connect_gpu.py), обёртки [`connect_gpu.sh`](../connect_gpu.sh) для Linux/macOS и [`connect_gpu.bat`](../connect_gpu.bat) для Windows):
 
-## 5. Демонстрация с чужого ПК через HTTPS-туннель
-
-Чтобы продемонстрировать живое обучение и инференс на домашней RTX 3060 Ti со школьного или чужого ноутбука, защитите мост токеном `LAB_API_TOKEN` и пробросьте порт `8000` через обратный HTTPS-туннель:
-
-1. **Запустите сервер с токеном доступа (дома):**
-   ```bash
-   LAB_API_TOKEN="ваш-секретный-токен" uvicorn web.server:app --host 127.0.0.1 --port 8000
-   ```
-2. **Поднимите HTTPS-туннель (выберите один из инструментов):**
-   - **Tuna:** `tuna http 8000`
-   - **Cloudflare Quick Tunnel:** `cloudflared tunnel --url http://127.0.0.1:8000`
-   - **Tailscale Funnel:** `tailscale funnel 8000`
-3. **На школьном ноутбуке:** откройте витрину по `https://...`, нажмите на статус `Browser ONNX` в шапке, вставьте `https://`-адрес туннеля и введите токен. Токен передаётся в заголовке `X-Lab-Token` и хранится только в `sessionStorage` текущей вкладки — после её закрытия учётные данные удаляются автоматически.
+- **На том же ПК (без туннелей и ограничений трафика):**
+  ```bash
+  ./connect_gpu.sh --local --open
+  ```
+- **Для доступа с другого компьютера (через бесплатные туннели без платной подписки):**
+  ```bash
+  ./connect_gpu.sh --open          # Linux / macOS
+  connect_gpu.bat --open           # Windows
+  ```
+  Оркестратор сам поднимает `uvicorn`, генерирует `LAB_API_TOKEN`, выбирает доступный провайдер (`tailscale` -> `tuna --cors` -> `cloudflared` -> `ngrok` -> `ssh localhost.run`), проверяет реальный CORS `OPTIONS` + JSON `/api/health` и открывает Magic Link вида `https://.../#gpu=<URL>&token=<TOKEN>` (токен хранится во фрагменте `#`, очищается из адресной строки и сохраняется только в `sessionStorage`). При обрыве бесплатной сессии встроенный watchdog переподнимает туннель без перезагрузки весов в GPU.
+- **Фоновый автозапуск при старте ОС (`systemd --user` / `LaunchAgent` / Windows `Startup`):**
+  ```bash
+  ./connect_gpu.sh --install-autostart   # установка и постоянный токен в bridge.env
+  ./connect_gpu.sh --status              # актуальный URL туннеля и 1-клик ссылка
+  ./connect_gpu.sh --uninstall-autostart # удаление службы
+  ```

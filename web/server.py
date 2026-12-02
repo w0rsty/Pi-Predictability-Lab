@@ -120,10 +120,15 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS для локального Vite dev-сервера и публичной витрины GitHub Pages (включая HTTPS-туннели)
+# CORS для локального Vite, GitHub Pages (включая форки массовых пользователей) и HTTPS-туннелей
+_extra_cors_regex = os.getenv("PI_LAB_CORS_ORIGIN_REGEX", "").strip()
+_base_cors_regex = (
+    r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$|"
+    r"^https://[a-zA-Z0-9-]+\.github\.io$"
+)
 _cors_kwargs = {
     "allow_origins": ["https://w0rsty.github.io"],
-    "allow_origin_regex": r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    "allow_origin_regex": f"{_base_cors_regex}|{_extra_cors_regex}" if _extra_cors_regex else _base_cors_regex,
     "allow_credentials": False,
     "allow_methods": ["GET", "POST", "OPTIONS"],
     "allow_headers": [
@@ -131,6 +136,7 @@ _cors_kwargs = {
         "X-Lab-Token",
         "tuna-skip-browser-warning",
         "ngrok-skip-browser-warning",
+        "bypass-tunnel-reminder",
         "Accept",
         "Origin",
     ],
