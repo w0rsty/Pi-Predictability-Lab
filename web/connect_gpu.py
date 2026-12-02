@@ -291,9 +291,9 @@ def _try_tuna(port: int, token: str, site_origin: str, subdomain: str, log_dir: 
         return None, "tuna не установлен"
     attempts: list[list[str]] = []
     if subdomain:
-        attempts.append(["tuna", "http", str(port), "--cors", "--no-colors", f"--subdomain={subdomain}"])
-    # Fallback без платного --subdomain: работает на бесплатном тарифе для любого пользователя
-    attempts.append(["tuna", "http", str(port), "--cors", "--no-colors"])
+        attempts.append(["tuna", "http", str(port), "--no-colors", f"--subdomain={subdomain}"])
+    # Не передаём --cors в tuna, чтобы прокси не дублировал Access-Control-Allow-Origin поверх FastAPI
+    attempts.append(["tuna", "http", str(port), "--no-colors"])
     errors: list[str] = []
     for idx, cmd in enumerate(attempts):
         sess, err = _wait_process_url_and_verify("tuna", cmd, token, site_origin, log_dir / f"tuna_{idx}.log", startup_timeout=15.0)
