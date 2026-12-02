@@ -34,6 +34,8 @@ def test_extract_tunnel_urls_and_ignore_banner_noise() -> None:
     assert extract_tunnel_url("ssh", ssh_banner) is None
     ssh_real = "ab12cd34ef56.lhr.life tunneled with tls termination, https://ab12cd34ef56.lhr.life\n"
     assert extract_tunnel_url("ssh", ssh_real) == "https://ab12cd34ef56.lhr.life"
+    ssh_app = "80a3c19e9d4736.app.lhr.life tunneled with tls termination, https://80a3c19e9d4736.app.lhr.life\n"
+    assert extract_tunnel_url("ssh", ssh_app) == "https://80a3c19e9d4736.app.lhr.life"
 
     ngrok_log = "t=2026-12-02 msg=\"started tunnel\" url=https://a1b2-93-176.ngrok-free.app\n"
     assert extract_tunnel_url("ngrok", ngrok_log) == "https://a1b2-93-176.ngrok-free.app"
@@ -88,16 +90,16 @@ def test_open_best_tunnel_falls_back_cleanly(tmp_path: Path, monkeypatch: pytest
         calls.append("tailscale")
         return None, "tailscale не активен"
 
-    def fake_tuna(*_a):
-        calls.append("tuna")
-        return None, "tuna: лимит подписки"
+    def fake_ssh(*_a):
+        calls.append("ssh")
+        return None, "ssh недоступен"
 
     def fake_cf(*_a):
         calls.append("cloudflared")
         return TunnelSession(provider="cloudflared", public_url="https://ok.trycloudflare.com", process=None, extra={}), ""
 
     monkeypatch.setattr("web.connect_gpu._try_tailscale", fake_tailscale)
-    monkeypatch.setattr("web.connect_gpu._try_tuna", fake_tuna)
+    monkeypatch.setattr("web.connect_gpu._try_ssh", fake_ssh)
     monkeypatch.setattr("web.connect_gpu._try_cloudflared", fake_cf)
 
     sess, notes = open_best_tunnel(
@@ -111,7 +113,7 @@ def test_open_best_tunnel_falls_back_cleanly(tmp_path: Path, monkeypatch: pytest
     )
     assert sess is not None and sess.provider == "cloudflared"
     assert sess.public_url == "https://ok.trycloudflare.com"
-    assert calls == ["tailscale", "tuna", "cloudflared"]
+    assert calls == ["tailscale", "ssh", "cloudflared"]
     assert len(notes) == 2
 
     sess_local, local_notes = open_best_tunnel("local", 8000, "pi-abc", "https://w0rsty.github.io", "", "", tmp_path)
@@ -142,4 +144,19 @@ def test_probe_http_health_rejects_html_interstitial(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
     ok, _, err = probe_http_health("https://fake.2na.am", token="pi-123")
     assert ok is False
-    assert "HTML" in err or "вместо JSON" in err
+    assert "OPTIONS" in err or "Access-Control-Allow-Origin" in err
+
+    class FakeCorsOptRes(FakeRes):
+        def __init__(self):
+            super().__init__(200, "text/plain", b"")
+            self.headers = {"Content-Type": "text/plain", "Access-Control-Allow-Origin": "https://w0rsty.github.io"}
+
+    def fake_urlopen_html_get(req, timeout=4.0):
+        if req.get_method() == "OPTIONS":
+            return FakeCorsOptRes()
+        return FakeRes(200, "text/html; charset=utf-8", b"<html>Tuna Warning</html>")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen_html_get)
+    ok2, _, err2 = probe_http_health("https://fake.2na.am", token="pi-123")
+    assert ok2 is False
+    assert "HTML" in err2 or "вместо JSON" in err2

@@ -124,12 +124,15 @@ def extract_tunnel_url(provider: str, text: str) -> str | None:
         m = re.search(r"(https://[a-zA-Z0-9-]+\.trycloudflare\.com)", clean)
         return m.group(1) if m else None
     if provider == "ssh":
-        m = re.search(r"(https://[a-zA-Z0-9-]+\.(?:lhr\.life|lhrtunnel\.link))", clean)
+        m = re.search(r"(https://[a-zA-Z0-9.-]+\.(?:lhr\.life|lhrtunnel\.link))", clean)
         return m.group(1) if m else None
     if provider == "ngrok":
         m = re.search(r"(https://[a-zA-Z0-9.-]+\.ngrok(?:-free)?\.(?:app|io|dev))", clean)
         return m.group(1) if m else None
     return None
+
+
+BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 
 def probe_http_health(
@@ -141,6 +144,7 @@ def probe_http_health(
 ) -> tuple[bool, dict[str, Any] | None, str]:
     url = f"{base_url.rstrip('/')}/api/health"
     headers = {
+        "User-Agent": BROWSER_UA if check_cors_preflight else "pi-lab-health/1.0",
         "Origin": site_origin,
         "tuna-skip-browser-warning": "true",
         "ngrok-skip-browser-warning": "true",
@@ -153,6 +157,7 @@ def probe_http_health(
                 url,
                 method="OPTIONS",
                 headers={
+                    "User-Agent": BROWSER_UA,
                     "Origin": site_origin,
                     "Access-Control-Request-Method": "GET",
                     "Access-Control-Request-Headers": "x-lab-token, tuna-skip-browser-warning",
@@ -161,6 +166,9 @@ def probe_http_health(
             with urllib.request.urlopen(opt_req, timeout=timeout) as opt_res:
                 if opt_res.status not in (200, 204):
                     return False, None, f"CORS OPTIONS статус {opt_res.status}"
+                acao = (opt_res.headers.get("Access-Control-Allow-Origin") or "").strip()
+                if acao not in (site_origin, "*"):
+                    return False, None, f"Прокси перехватил CORS OPTIONS (Access-Control-Allow-Origin={acao or 'нет'})"
         get_req = urllib.request.Request(url, method="GET", headers=headers)
         with urllib.request.urlopen(get_req, timeout=timeout) as res:
             ct = (res.headers.get("Content-Type") or "").lower()
@@ -231,7 +239,7 @@ def _wait_process_url_and_verify(
     # Пишем вывод туннеля прямо в файл, чтобы PIPE-буфер ОС не заблокировал долгую сессию
     log_path.parent.mkdir(parents=True, exist_ok=True)
     log_fp = log_path.open("w", encoding="utf-8")
-    proc = subprocess.Popen(cmd, stdout=log_fp, stderr=subprocess.STDOUT, text=True)
+    proc = subprocess.Popen(cmd, stdout=log_fp, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True)
     log_fp.close()
     public_url: str | None = None
     deadline = time.monotonic() + startup_timeout
@@ -388,7 +396,7 @@ def open_best_tunnel(
     if provider == "local":
         return None, []
     order = (
-        ["tailscale", "tuna", "cloudflared", "ngrok", "ssh"]
+        ["tailscale", "ssh", "cloudflared", "tuna", "ngrok"]
         if provider == "auto"
         else [provider]
     )

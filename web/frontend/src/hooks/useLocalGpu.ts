@@ -174,7 +174,9 @@ export function useLocalGpu() {
         return true;
       } catch (err) {
         if (!silent) {
-          let msg = "Не удалось подключиться к мосту. Проверьте адрес и запуск uvicorn web.server:app --port 8000.";
+          let msg = remote
+            ? `Не удалось подключиться к туннелю (${clean}). Проверьте, что туннель не блокирует CORS/OPTIONS, или подключите локальный 127.0.0.1:8000.`
+            : "Не удалось подключиться к мосту. Проверьте адрес и запуск uvicorn web.server:app --port 8000.";
           if (err instanceof Error) {
             if (err.name === "AbortError") {
               msg = `Превышен таймаут ожидания (${remote ? "10с" : "4.5с"}). Проверьте, запущен ли uvicorn или туннель.`;
