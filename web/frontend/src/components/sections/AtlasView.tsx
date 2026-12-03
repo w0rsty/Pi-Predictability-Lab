@@ -1,15 +1,16 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { LabData, ThemeMode } from "../../types/lab";
 import { getPlotlyColors } from "../../utils/plotlyTheme";
 import { CornerReticles } from "../ui/CornerReticles";
 import { PlotlyChart } from "../ui/PlotlyChart";
 
+export type AtlasSubTab = "exp1" | "exp2" | "exp3" | "exp4" | "leakage";
+
 interface AtlasViewProps {
   data: LabData;
   theme: ThemeMode;
+  requestedSubTab?: { subTab: AtlasSubTab; nonce: number };
 }
-
-type AtlasSubTab = "exp1" | "exp2" | "exp3" | "exp4" | "leakage";
 
 const SHORT_DS: Record<string, string> = {
   true_pi: "π",
@@ -26,10 +27,16 @@ const SHORT_MODEL: Record<string, string> = {
   GRU: "GRU",
 };
 
-export function AtlasView({ data, theme }: AtlasViewProps) {
-  const [subTab, setSubTab] = useState<AtlasSubTab>("exp1");
+export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
+  const [subTab, setSubTab] = useState<AtlasSubTab>(requestedSubTab?.subTab ?? "exp1");
   const [leakageMode, setLeakageMode] = useState<"shuffle" | "chronological">("shuffle");
   const c = getPlotlyColors(theme);
+
+  useEffect(() => {
+    if (requestedSubTab?.subTab) {
+      setSubTab(requestedSubTab.subTab);
+    }
+  }, [requestedSubTab?.nonce, requestedSubTab?.subTab]);
 
   const tabs: Array<{ id: AtlasSubTab; label: string }> = [
     { id: "exp1", label: "Sanity Check и PPM-C" },
@@ -209,14 +216,29 @@ export function AtlasView({ data, theme }: AtlasViewProps) {
       )}
 
       {subTab === "exp2" && (
-        <section className="space-y-6">
-          <div className="max-w-3xl">
+        <section className="space-y-8">
+          <div className="max-w-4xl space-y-2">
             <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
-              Тепловая карта точности по константам, ГПСЧ и цепным дробям
+              Тепловая карта точности по константам, ГПСЧ и цепным дробям (L = 64)
             </h2>
-            <p className="mt-1.5 text-sm text-[var(--ink-2)]">
-              Девять последовательностей (окно L=64, бюджет ~250K параметров): от случайного шума до
-              100%-го освоения цепной дроби e и последовательности Чемперноуна.
+            <p className="text-sm leading-relaxed text-[var(--ink-2)]">
+              Здесь сопоставлены девять последовательностей при равном бюджете моделей (~250K весов).
+              Пять десятичных рядов (<code className="font-mono text-[var(--ink)]">true_pi</code>,{" "}
+              <code className="font-mono text-[var(--ink)]">e</code>,{" "}
+              <code className="font-mono text-[var(--ink)]">sqrt2</code>,{" "}
+              <code className="font-mono text-[var(--ink)]">mt19937</code>,{" "}
+              <code className="font-mono text-[var(--ink)]">csprng</code>) образуют сплошную стену шума на
+              уровне <strong>9.74–10.17%</strong> (предел Шеннона 3.3219 бит/цифру).
+            </p>
+            <p className="text-sm leading-relaxed text-[var(--ink-2)]">
+              На цепной дроби <code className="font-mono text-[var(--ink)]">pi_cf</code> распределение
+              Гаусса–Кузьмина даёт частые единицы (41.5%), поэтому и цепи Маркова, и все 4 нейросети
+              упираются в одинаковый потолок <strong>69.32%</strong>. Напротив, алгоритмические{" "}
+              <code className="font-mono text-[var(--ink)]">e_cf</code> (99.996%),{" "}
+              <code className="font-mono text-[var(--ink)]">champernowne</code> (99.998%) и{" "}
+              <code className="font-mono text-[var(--ink)]">rational_1_999983</code> (99.974%)
+              вскрываются нейросетями и радикально обходят суффиксную память{" "}
+              <code className="font-mono text-[var(--ink)]">PPM_o8</code>.
             </p>
           </div>
 
@@ -231,14 +253,63 @@ export function AtlasView({ data, theme }: AtlasViewProps) {
                 type: "heatmap",
                 colorscale: heatmapColorscale,
                 hoverongaps: false,
+                colorbar: { title: { text: "Acc (%)" }, thickness: 12 },
+                hovertemplate: "%{y} · %{x}: %{z:.2f}%<extra></extra>",
               },
             ]}
             layout={{
-              margin: { l: 155, r: 28, t: 16, b: 72 },
+              margin: { l: 155, r: 44, t: 16, b: 72 },
               xaxis: { automargin: true },
               yaxis: { automargin: true },
             }}
           />
+
+          <div className="lab-table-wrapper">
+            <table className="booktabs-table min-w-[660px] text-left font-mono text-xs tabular-nums">
+              <thead>
+                <tr className="font-sans text-xs font-medium text-[var(--ink-2)]">
+                  <th className="py-2.5 pr-4">Датасет</th>
+                  <th className="py-2.5 pr-4">Группа</th>
+                  <th className="py-2.5 pr-4">PPM_o8</th>
+                  <th className="py-2.5 pr-4">LightGBM</th>
+                  <th className="py-2.5 pr-4">Лучшая нейросеть</th>
+                  <th className="py-2.5">Битрейт лидера</th>
+                </tr>
+              </thead>
+              <tbody>
+                {exp2Datasets.map((ds) => {
+                  const rows = exp2Rows.filter((r) => r.dataset === ds);
+                  const ppm = rows.find((r) => r.model === "PPM_o8");
+                  const lgb = rows.find((r) => r.model === "LightGBM");
+                  const neurals = rows.filter((r) => r.model.startsWith("Digit"));
+                  const best = neurals.sort((a, b) => b.test_acc - a.test_acc)[0];
+                  const grp = rows[0]?.hypothesis_group ?? "—";
+                  return (
+                    <tr key={ds} className="hover:bg-[var(--bg-hover)]">
+                      <td className="py-2.5 pr-4 text-[var(--ink)]">{ds}</td>
+                      <td className="py-2.5 pr-4 text-[var(--ink-muted)]">{grp}</td>
+                      <td className="py-2.5 pr-4 text-[var(--ink-2)]">
+                        {ppm ? `${(ppm.test_acc * 100).toFixed(2)}%` : "—"}
+                      </td>
+                      <td className="py-2.5 pr-4 text-[var(--ink-2)]">
+                        {lgb ? `${(lgb.test_acc * 100).toFixed(2)}%` : "—"}
+                      </td>
+                      <td
+                        className={`py-2.5 pr-4 font-medium ${
+                          grp === "H1" ? "text-[var(--sig-h1)]" : "text-[var(--ink)]"
+                        }`}
+                      >
+                        {best ? `${best.model.replace("Digit", "")}: ${(best.test_acc * 100).toFixed(3)}%` : "—"}
+                      </td>
+                      <td className="py-2.5 text-[var(--ink-2)]">
+                        {best ? `${best.bits_per_symbol.toFixed(5)} бит` : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 
@@ -362,9 +433,15 @@ export function AtlasView({ data, theme }: AtlasViewProps) {
           </section>
 
           <section className="space-y-4 border-t border-[var(--rule)] pt-8">
-            <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
-              Масштабирование окна L и бюджета параметров на истинном π
-            </h2>
+            <div className="max-w-3xl">
+              <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
+                Масштабирование окна L и бюджета параметров на истинном π
+              </h2>
+              <p className="mt-1.5 text-sm text-[var(--ink-2)]">
+                Увеличение контекста в 4 раза (L=32 → 128) и параметров в 30 раз (50K → 1.54M) не
+                выводит ни одну архитектуру за коридор случайного угадывания (9.73–10.14%, |Z| ≤ 2.84σ).
+              </p>
+            </div>
             <PlotlyChart
               theme={theme}
               height={310}
@@ -400,11 +477,15 @@ export function AtlasView({ data, theme }: AtlasViewProps) {
                   <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
                     Контроль дрейфа BatchNorm1d на champernowne: замена на LayerNorm
                   </h2>
-                  <p className="mt-1.5 text-sm text-[var(--ink-2)]">
-                    При одинаковом числе весов (`50K / 250K / 1.5M`) `DigitCNN` с `BatchNorm1d`
-                    проседает (`99.52% → 98.95%`), а поканальный `LayerNorm` монотонно улучшается
-                    (`99.38% → 99.73% → 99.85%`, битрейт на `heavy` падает в 7.3× с `0.0798` до
-                    `0.0109` бит).
+                  <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-2)]">
+                    При одинаковом числе весов (50K / 250K / 1.5M){" "}
+                    <code className="font-mono text-[var(--ink)]">DigitCNN</code> с{" "}
+                    <code className="font-mono text-[var(--ink)]">BatchNorm1d</code> проседает
+                    (99.52% → 98.95%) из-за смены длины чисел (1..5 знаков на Train → 6 знаков на Test),
+                    а поканальный <code className="font-mono text-[var(--ink)]">LayerNorm</code>{" "}
+                    монотонно улучшается (99.38% → 99.73% → 99.85%, битрейт на{" "}
+                    <code className="font-mono text-[var(--ink)]">heavy</code> падает в 7.3× с 0.0798 до
+                    0.0109 бит).
                   </p>
                 </div>
                 <PlotlyChart
@@ -450,9 +531,18 @@ export function AtlasView({ data, theme }: AtlasViewProps) {
       {subTab === "leakage" && (
         <section className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--rule)] pb-4">
-            <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
-              Почему случайное перемешивание окон (shuffle=True) создаёт иллюзию «взлома π»
-            </h2>
+            <div className="max-w-2xl">
+              <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
+                Почему случайное перемешивание окон (shuffle=True) создаёт иллюзию «взлома π»
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-2)]">
+                Если сначала нарезать число π на перекрывающиеся окна по 64 цифры, а потом случайно
+                разбить их на Train и Test, окно{" "}
+                <code className="font-mono text-[var(--ink)]">[i .. i+63]</code> попадёт в обучение, а
+                соседнее <code className="font-mono text-[var(--ink)]">[i+1 .. i+64]</code> — в экзамен.
+                63 из 64 знаков совпадут, и сеть просто запомнит продолжение.
+              </p>
+            </div>
 
             <div className="inline-flex rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg-alt)] p-0.5">
               <button

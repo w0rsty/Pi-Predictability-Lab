@@ -6,6 +6,7 @@ import { LocalGpuModal } from "./components/layout/LocalGpuModal";
 import { Navbar } from "./components/layout/Navbar";
 import type { PianoStreamKey } from "./components/hero/PiPianoSynth";
 import { ArenaView } from "./components/arena/ArenaView";
+import type { AtlasSubTab } from "./components/sections/AtlasView";
 import { AtlasView } from "./components/sections/AtlasView";
 import { MechInterpView } from "./components/sections/MechInterpView";
 import { OverviewView } from "./components/sections/OverviewView";
@@ -18,6 +19,9 @@ export function App() {
   const { theme, toggleTheme } = useTheme();
   const gpu = useLocalGpu();
   const [activeTab, setActiveTab] = useState<TabId>("overview");
+  const [atlasHint, setAtlasHint] = useState<{ subTab: AtlasSubTab; nonce: number } | undefined>(
+    undefined
+  );
   const [gpuModalOpen, setGpuModalOpen] = useState<boolean>(false);
   const [tourOpen, setTourOpen] = useState<boolean>(false);
   const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
@@ -49,6 +53,23 @@ export function App() {
     setPianoOverride("custom");
     setActiveTab("overview");
     window.scrollTo({ top: 520, behavior: "smooth" });
+  };
+
+  const handleNavigate = (tab: TabId, subHint?: string) => {
+    setActiveTab(tab);
+    if (tab === "atlas" && subHint && ["exp1", "exp2", "exp3", "exp4", "leakage"].includes(subHint)) {
+      setAtlasHint({ subTab: subHint as AtlasSubTab, nonce: Date.now() });
+    }
+    window.setTimeout(() => {
+      if (subHint && subHint.startsWith("#")) {
+        const el = document.getElementById(subHint.slice(1));
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "start" });
+          return;
+        }
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }, 90);
   };
 
   return (
@@ -88,7 +109,7 @@ export function App() {
                 <OverviewView
                   data={labData}
                   theme={theme}
-                  onNavigate={(t) => setActiveTab(t)}
+                  onNavigate={handleNavigate}
                   externalPianoStream={externalPianoStream}
                   onClearExternalPianoStream={() => {
                     setExternalPianoStream(null);
@@ -97,7 +118,9 @@ export function App() {
                   pianoOverride={pianoOverride}
                 />
               )}
-              {activeTab === "atlas" && <AtlasView data={labData} theme={theme} />}
+              {activeTab === "atlas" && (
+                <AtlasView data={labData} theme={theme} requestedSubTab={atlasHint} />
+              )}
               {activeTab === "mech-interp" && (
                 <MechInterpView
                   data={labData}

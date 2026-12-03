@@ -295,6 +295,25 @@ export function BackdoorDesigner({
 
   return (
     <div className="space-y-5 pt-2">
+      {/* Понятное вводное объяснение для конструктора */}
+      <div className="rounded-[4px] border border-[var(--rule)] bg-[var(--bg-alt)]/60 p-3 text-xs leading-relaxed text-[var(--ink-2)]">
+        <div className="font-sans font-medium text-[var(--ink)]">
+          Зачем этот конструктор и что такое «биекция»
+        </div>
+        <p className="mt-1">
+          Здесь вы создаёте скрытую закладку внутри случайного крипто-шума: в редких местах (когда{" "}
+          <code className="font-mono text-[var(--ink)]">(x[t−A] + x[t−B]) mod 10 = 0</code> и{" "}
+          <code className="font-mono text-[var(--ink)]">x[t−1] &lt; T</code>) цифра подменяется по формуле.
+        </p>
+        <p className="mt-1">
+          Если <code className="font-mono text-[var(--ink)]">gcd(|k−m|, 10) = 1</code>, формула взаимно-однозначна
+          (<strong className="font-medium text-[var(--ink)]">биекция</strong>): все 10 цифр выпадают одинаково часто,
+          и классический тест <code className="font-mono">χ²</code> слеп. Если <code className="font-mono">gcd &gt; 1</code>{" "}
+          (как в <strong className="font-medium text-[var(--ink)]">Сломанной V1</strong>), часть цифр исчезает —
+          гистограмма внизу сразу покажет провалы.
+        </p>
+      </div>
+
       {/* Пресеты */}
       <div>
         <div className="mb-2 font-sans text-xs font-medium text-[var(--ink-2)]">
@@ -346,7 +365,11 @@ export function BackdoorDesigner({
       </div>
 
       {/* Регуляторы параметров */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="space-y-1.5">
+        <div className="font-sans text-[11px] text-[var(--ink-muted)]">
+          Настройка дальнодействия (на сколько шагов назад смотрит условие) и плотности триггеров:
+        </div>
+        <div className="grid grid-cols-2 gap-3">
         <label className="block text-xs text-[var(--ink-2)]">
           <div className="flex justify-between font-mono text-[11px]">
             <span>Лаг A (t−A)</span>
@@ -375,6 +398,7 @@ export function BackdoorDesigner({
             className="mt-1 w-full accent-[var(--sig-h1)]"
           />
         </label>
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-2">
@@ -503,7 +527,7 @@ export function BackdoorDesigner({
         {/* Условная гистограмма цифр на mask==1 */}
         <div className="space-y-1">
           <div className="font-mono text-[10px] text-[var(--device-ink-muted)]">
-            Распределение цифр строго в точках закладки (mask == 1):
+            Распределение цифр строго в точках закладки (оранжевый столбик = 0 появлений, закладка выдаёт себя):
           </div>
           <div className="grid grid-cols-10 items-end gap-1 rounded-[3px] border border-[var(--device-rule)] bg-[var(--device-well)] px-2 pt-2 pb-1">
             {audit.conditionalCounts.map((cnt, d) => {

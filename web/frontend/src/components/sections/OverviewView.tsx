@@ -21,6 +21,9 @@ interface ClaimRow {
   proof: string;
   limit: string;
   tex?: string;
+  targetTab: TabId;
+  targetHint?: string;
+  targetLabel: string;
 }
 
 const CLAIMS: ClaimRow[] = [
@@ -30,6 +33,9 @@ const CLAIMS: ClaimRow[] = [
     proof: "9.74–10.16% в Base-10 (3.3219–3.3248 бит при пределе 3.3219), McNemar p ∈ [0.17, 0.97] против Markov_k3",
     limit: "При N=99,936 окон MDE = 0.27 п.п. (power 80%, seed=42); корреляции ниже 0.27 п.п. не детектируются",
     tex: "\\log_2 10 \\approx 3.3219",
+    targetTab: "atlas",
+    targetHint: "exp2",
+    targetLabel: "Открыть в Атласе (9 рядов)",
   },
   {
     group: "H0",
@@ -37,6 +43,9 @@ const CLAIMS: ClaimRow[] = [
     proof: "Base-16: 6.22–6.32%; n → dₙ: 6.20–6.26% (Base-16), 9.85–10.00% (Base-10), p ≥ 0.205 vs контроль coord_ctrl_hex: MLP 100.00% (Z=+1224.7σ), TR 25.00%",
     limit: "Цифры π вычислены через mpmath, а не формулу BBP по модулю; на n mod 10 (coord_ctrl_mod10) обе модели берут чётность (20.00%, Z=+105.4σ)",
     tex: "n \\to d_n",
+    targetTab: "atlas",
+    targetHint: "exp3",
+    targetLabel: "Открыть в Атласе (Базы 2/10/16)",
   },
   {
     group: "H1",
@@ -44,6 +53,9 @@ const CLAIMS: ClaimRow[] = [
     proof: "e_cf: DigitTransformer 99.996% (0.00024 бит) vs PPM_o8 57.71%; champernowne: DigitMLP 99.998% vs PPM_o8 19.99%",
     limit: "После позиции 488,889 в champernowne идут только 6-значные числа 100000..185184 — сети выучили шаг 6",
     tex: "e = [2; 1, 2, 1, 1, 4, 1, \\dots]",
+    targetTab: "atlas",
+    targetHint: "exp2",
+    targetLabel: "Открыть в Атласе (e_cf и Champernowne)",
   },
   {
     group: "H0",
@@ -51,6 +63,9 @@ const CLAIMS: ClaimRow[] = [
     proof: "true_pi: 9.73–10.14%, |Z| ≤ 2.84σ; на 10K знаков за 200 эпох 1.54M модель даёт 99.03% Train (99.27% пик) и 27.402 бит Test",
     limit: "В блоке окна L={32,64,128} на H₀ стоял patience=1; 1/97 решается уже при L=32 из-за уникальности 2-грамм (10² > 97)",
     tex: "10^2 > 97",
+    targetTab: "atlas",
+    targetHint: "exp4",
+    targetLabel: "Открыть в Атласе (Скейлинг)",
   },
   {
     group: "H1",
@@ -58,6 +73,9 @@ const CLAIMS: ClaimRow[] = [
     proof: "Overall 13.83% (Z=+40.36σ), Targeted на mask==1 100.00% (4,119/4,119, Z=+192.54σ); χ² p=0.957, PPM_o8 9.93%",
     limit: "Плотность триггеров 4.066%; не проверялись BigCrush/PractRand, MLP, CNN и перебор всех пар лагов",
     tex: "(4a + b + 5) \\bmod 10",
+    targetTab: "mech-interp",
+    targetHint: "#mech-backdoor",
+    targetLabel: "Открыть в Мехинтерпе (осциллограф)",
   },
   {
     group: "H1",
@@ -65,6 +83,9 @@ const CLAIMS: ClaimRow[] = [
     proof: "Поправка Холма (120 тестов): 33/120 значимы, на true_pi 0/12; L0-H2 на e_cf -1.93 п.п. (2k), L0-H1 на backdoor -13.11 п.п.",
     limit: "e_cf_phase и rat97_phase линейно разделимы и без обучения (100%); скрытые размерности GRU (160) и Transformer (96) разные",
     tex: "p_{\\text{holm}} < 0.05",
+    targetTab: "mech-interp",
+    targetHint: "#mech-ablation",
+    targetLabel: "Открыть в Мехинтерпе (пульт 3×4)",
   },
 ];
 
@@ -75,6 +96,7 @@ const STAGES = [
     metric: "100.0% Targeted",
     summary: "Четыре архитектуры (~250K параметров): случайный шум на π и детекция синтетических правил Tier 1–3.",
     target: "atlas" as TabId,
+    hint: "exp1",
   },
   {
     code: "02",
@@ -82,6 +104,7 @@ const STAGES = [
     metric: "99.998% vs 9.99%",
     summary: "Иррациональные константы и ГПСЧ у порога Шеннона; e_cf и Champernowne обходят суффиксную модель PPM_o8.",
     target: "atlas" as TabId,
+    hint: "exp2",
   },
   {
     code: "03",
@@ -89,6 +112,7 @@ const STAGES = [
     metric: "4.000–4.002 бит",
     summary: "Сверка 250K нибблов Base-16 с 1M бит Base-2 (мотивация BBP): локальный авторегрессионный выигрыш отсутствует.",
     target: "atlas" as TabId,
+    hint: "exp3",
   },
   {
     code: "04",
@@ -96,6 +120,7 @@ const STAGES = [
     metric: "27.402 бит Test",
     summary: "Рост окна (32..128) и ёмкости (50K..1.54M) не обобщает π; отключение регуляризации ведёт к зубрёжке 99.27% Train.",
     target: "atlas" as TabId,
+    hint: "exp4",
   },
   {
     code: "05",
@@ -103,6 +128,7 @@ const STAGES = [
     metric: "Z = +192.5σ",
     summary: "Абляция 12 голов по Холму (0/12 ложных на π), кольца PCA и локализация двухлаговой закладки (t−24, t−7).",
     target: "mech-interp" as TabId,
+    hint: "#mech-ablation",
   },
 ];
 
@@ -257,7 +283,7 @@ export function OverviewView({
             <button
               key={stage.code}
               type="button"
-              onClick={() => onNavigate(stage.target)}
+              onClick={() => onNavigate(stage.target, stage.hint)}
               className="group relative flex w-full flex-col gap-3 px-2 py-5 text-left transition-colors hover:bg-[var(--bg-hover)] sm:flex-row sm:items-center sm:gap-6"
             >
               <CornerReticles offset={4} variant="ink" />
@@ -331,7 +357,20 @@ export function OverviewView({
               </thead>
               <tbody>
                 {filteredClaims.map((row, idx) => (
-                  <tr key={idx} className="align-top transition-colors hover:bg-[var(--bg-hover)]">
+                  <tr
+                    key={idx}
+                    onClick={() => onNavigate(row.targetTab, row.targetHint)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onNavigate(row.targetTab, row.targetHint);
+                      }
+                    }}
+                    title={`Нажмите, чтобы перейти: ${row.targetLabel}`}
+                    className="group cursor-pointer align-top transition-colors hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:outline-none"
+                  >
                     <td className="py-4 pr-4">
                       <span
                         className={`inline-block rounded-[3px] border px-1.5 py-0.5 font-mono text-[10px] font-medium ${
@@ -352,7 +391,10 @@ export function OverviewView({
                       )}
                     </td>
                     <td className="py-4 pr-5 font-mono text-[11px] leading-relaxed text-[var(--ink-2)]">
-                      {row.proof}
+                      <div>{row.proof}</div>
+                      <div className="mt-1.5 inline-flex items-center gap-1 font-sans text-[11px] font-medium text-[var(--sig-h1)] opacity-85 transition-opacity group-hover:opacity-100">
+                        <span>{row.targetLabel} →</span>
+                      </div>
                     </td>
                     <td className="py-4 text-xs leading-relaxed text-[var(--ink-muted)]">
                       {row.limit}
