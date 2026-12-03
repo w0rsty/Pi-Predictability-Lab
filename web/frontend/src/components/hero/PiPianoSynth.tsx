@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, Volume2, X } from "lucide-react";
 import {
+  DRUM_PAD_NAMES,
   SCALE_NOTE_NAMES,
+  type SynthPlayMode,
   type SynthScale,
   type SynthTimbre,
   usePiSynth,
@@ -16,6 +18,36 @@ export type PianoStreamKey =
   | "champernowne"
   | "csprng_backdoor"
   | "custom";
+
+type TrackChannel = "lead" | "guitar" | "bass" | "drums";
+
+interface TrackConfig {
+  stream: PianoStreamKey;
+  muted: boolean;
+}
+
+const DEFAULT_ENSEMBLE_TRACKS: Record<TrackChannel, TrackConfig> = {
+  lead: { stream: "true_pi", muted: false },
+  guitar: { stream: "e_cf", muted: false },
+  bass: { stream: "rational_1_97", muted: false },
+  drums: { stream: "champernowne", muted: false },
+};
+
+const TRACK_META: Array<{ id: TrackChannel; label: string; hint: string }> = [
+  { id: "lead", label: "Клавиши", hint: "Пианино / лид" },
+  { id: "guitar", label: "Гитара", hint: "Щипковый перебор" },
+  { id: "bass", label: "Бас", hint: "Бас-линия" },
+  { id: "drums", label: "Барабаны", hint: "Ударные + champ_carry" },
+];
+
+// Детекция переноса разряда (9 -> 0/1) в последовательности
+function isCarryTransition(digits: number[], idx: number): boolean {
+  if (digits.length < 2) return false;
+  const prevIdx = (idx - 1 + digits.length) % digits.length;
+  const prevD = digits[prevIdx];
+  const curD = digits[idx];
+  return prevD === 9 && (curD === 0 || curD === 1);
+}
 
 interface PiPianoSynthProps {
   samples: LabData["samples"];
@@ -47,6 +79,8 @@ export function PiPianoSynth({
 }: PiPianoSynthProps) {
   const synth = usePiSynth();
   const [streamKey, setStreamKey] = useState<PianoStreamKey>("true_pi");
+  const [tracks, setTracks] = useState<Record<TrackChannel, TrackConfig>>(DEFAULT_ENSEMBLE_TRACKS);
+  const [heldKeys, setHeldKeys] = useState<Set<number>>(() => new Set());
   const scopeRef = useRef<HTMLCanvasElement | null>(null);
   const keysGridRef = useRef<HTMLDivElement | null>(null);
   const resetIconRef = useRef<SVGSVGElement | null>(null);
@@ -62,53 +96,159 @@ export function PiPianoSynth({
   useEffect(() => {
     if (activeStreamOverride) {
       setStreamKey(activeStreamOverride);
+      setTracks((prev) => ({
+        ...prev,
+        lead: { ...prev.lead, stream: activeStreamOverride },
+      }));
       synth.setStepIndex(0);
     }
   }, [activeStreamOverride]);
 
-  const currentStream = useMemo(() => {
-    if (streamKey === "custom" && externalStream) {
-      return externalStream;
-    }
-    const key = streamKey === "custom" ? "true_pi" : streamKey;
-    const s = samples[key];
-    return {
-      label: STREAM_OPTIONS.find((o) => o.key === key)?.label ?? key,
-      digits: s.digits,
-      mask: "mask" in s ? s.mask : null,
-    };
-  }, [externalStream, samples, streamKey]);
+  const resolveStream = useMemo(
+    () => (keyArg: PianoStreamKey) => {
+      if (keyArg === "custom" && externalStream) {
+        return externalStream;
+      }
+      const key = keyArg === "custom" ? "true_pi" : keyArg;
+      const s = samples[key];
+      return {
+        label: STREAM_OPTIONS.find((o) => o.key === key)?.label ?? key,
+        digits: s.digits,
+        mask: "mask" in s ? s.mask : null,
+      };
+    },
+    [externalStream, samples],
+  );
+
+  const currentStream = useMemo(
+    () => resolveStream(synth.playMode === "solo" ? streamKey : tracks.lead.stream),
+    [resolveStream, streamKey, synth.playMode, tracks.lead.stream],
+  );
 
   useEffect(() => {
     if (!synth.isPlaying) return;
-    const intervalMs = Math.max(90, Math.round(60_000 / synth.bpm));
+    const isBc = synth.playMode === "breakcore";
+    const intervalMs = isBc
+      ? Math.max(70, Math.round(30_000 / synth.bpm))
+      : Math.max(90, Math.round(60_000 / synth.bpm));
+
     const timer = window.setInterval(() => {
       synth.setStepIndex((prev) => {
-        const idx = prev % currentStream.digits.length;
-        const d = currentStream.digits[idx];
-        const trig = currentStream.mask ? currentStream.mask[idx] === 1 : false;
-        synth.playNote(d, trig);
-        return (idx + 1) % currentStream.digits.length;
+        if (synth.playMode === "solo") {
+          const idx = prev % currentStream.digits.length;
+          const d = currentStream.digits[idx];
+          const trig = currentStream.mask ? currentStream.mask[idx] === 1 : false;
+          synth.playNote(d, trig);
+          return (idx + 1) % currentStream.digits.length;
+        }
+
+        const leadSrc = resolveStream(tracks.lead.stream);
+        const guitarSrc = resolveStream(tracks.guitar.stream);
+        const bassSrc = resolveStream(tracks.bass.stream);
+        const drumsSrc = resolveStream(tracks.drums.stream);
+
+        const lIdx = prev % leadSrc.digits.length;
+        const gIdx = prev % guitarSrc.digits.length;
+        const bIdx = prev % bassSrc.digits.length;
+        const dIdx = prev % drumsSrc.digits.length;
+
+        const dCarry = isCarryTransition(drumsSrc.digits, dIdx);
+        const dTrig = drumsSrc.mask ? drumsSrc.mask[dIdx] === 1 : false;
+
+        synth.playEnsembleTick({
+          step: prev,
+          lead: {
+            digit: leadSrc.digits[lIdx] ?? 0,
+            trigger: leadSrc.mask ? leadSrc.mask[lIdx] === 1 : false,
+            muted: tracks.lead.muted,
+          },
+          guitar: {
+            digit: guitarSrc.digits[gIdx] ?? 0,
+            trigger: guitarSrc.mask ? guitarSrc.mask[gIdx] === 1 : false,
+            muted: tracks.guitar.muted,
+          },
+          bass: {
+            digit: bassSrc.digits[bIdx] ?? 0,
+            trigger: bassSrc.mask ? bassSrc.mask[bIdx] === 1 : false,
+            muted: tracks.bass.muted,
+          },
+          drums: {
+            digit: drumsSrc.digits[dIdx] ?? 0,
+            carry: dCarry,
+            trigger: dTrig,
+            muted: tracks.drums.muted,
+          },
+        });
+        return prev + 1;
       });
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [currentStream, synth.bpm, synth.isPlaying, synth.playNote, synth.setStepIndex]);
+  }, [
+    currentStream,
+    resolveStream,
+    synth.bpm,
+    synth.isPlaying,
+    synth.playEnsembleTick,
+    synth.playMode,
+    synth.playNote,
+    synth.setStepIndex,
+    tracks,
+  ]);
+
+  const handleModeSwitch = (nextMode: SynthPlayMode) => {
+    synth.setPlayMode(nextMode);
+    if (nextMode === "breakcore") {
+      if (synth.bpm < 160) synth.setBpm(174);
+    } else if (nextMode === "ensemble" && synth.bpm > 155) {
+      synth.setBpm(122);
+    }
+  };
 
   useEffect(() => {
+    const isIgnored = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      return Boolean(
+        el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT"),
+      );
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")
-      ) {
-        return;
-      }
+      if (isIgnored(e.target) || e.repeat) return;
       if (e.key >= "0" && e.key <= "9") {
-        synth.playNote(Number(e.key), false);
+        const d = Number(e.key);
+        setHeldKeys((prev) => {
+          const next = new Set(prev);
+          next.add(d);
+          return next;
+        });
+        const keyBtn = keysGridRef.current?.querySelector<HTMLElement>(`[data-piano-key='${d}']`);
+        animateKeyPress(keyBtn);
+        synth.playNote(d, false);
       }
     };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key >= "0" && e.key <= "9") {
+        const d = Number(e.key);
+        setHeldKeys((prev) => {
+          if (!prev.has(d)) return prev;
+          const next = new Set(prev);
+          next.delete(d);
+          return next;
+        });
+      }
+    };
+
+    const onBlur = () => setHeldKeys(new Set());
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
   }, [synth.playNote]);
 
   // Живой OLED мини-осциллограф внутри тёмного корпуса синтезатора
@@ -188,15 +328,45 @@ export function PiPianoSynth({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Режим звучания: Соло / Ансамбль / Брейккор */}
+          <div className="flex rounded-[4px] border border-[var(--device-rule-strong)] bg-[var(--device-well)] p-0.5 font-mono text-[11px]">
+            {(
+              [
+                { id: "solo", label: "Соло" },
+                { id: "ensemble", label: "Ансамбль" },
+                { id: "breakcore", label: "Брейккор" },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                data-testid={`piano-mode-${m.id}`}
+                onClick={() => handleModeSwitch(m.id)}
+                className={`rounded-[3px] px-2.5 py-1 transition-colors ${
+                  synth.playMode === m.id
+                    ? m.id === "breakcore"
+                      ? "bg-[var(--dev-signal)] font-medium text-white"
+                      : "bg-[var(--device-ink)] font-medium text-[var(--device-bg)]"
+                    : "text-[var(--device-ink-2)] hover:text-[var(--device-ink)]"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
           <select
-            aria-label="Тембр пианино"
+            aria-label="Тембр инструмента"
             value={synth.timbre}
             onChange={(e) => synth.setTimbre(e.target.value as SynthTimbre)}
             className="device-select"
           >
             <option value="felt">Felt Piano</option>
             <option value="rhodes">Rhodes</option>
+            <option value="guitar">Акуст. гитара</option>
+            <option value="bass">Бас-гитара</option>
             <option value="celesta">Челеста</option>
+            <option value="drums">Барабаны (Пэды 0–9)</option>
           </select>
 
           <select
@@ -243,59 +413,79 @@ export function PiPianoSynth({
 
       {/* Селектор ряда и ручки BPM / громкости */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--device-rule)] bg-[var(--device-elevated)]/45 px-5 py-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {STREAM_OPTIONS.map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              onClick={() => {
-                setStreamKey(opt.key);
-                synth.setStepIndex(0);
-              }}
-              className={`rounded-[3px] border px-2.5 py-1 font-mono text-[11px] transition-colors ${
-                streamKey === opt.key
-                  ? "border-[var(--dev-signal)] bg-[var(--device-well)] font-medium text-[var(--device-ink)]"
-                  : "border-transparent text-[var(--device-ink-2)] hover:text-[var(--device-ink)]"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-          {externalStream && (
-            <span className="inline-flex items-center overflow-hidden rounded-[3px] border border-[var(--dev-signal)]">
+        {synth.playMode === "solo" ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {STREAM_OPTIONS.map((opt) => (
               <button
+                key={opt.key}
                 type="button"
                 onClick={() => {
-                  setStreamKey("custom");
+                  setStreamKey(opt.key);
                   synth.setStepIndex(0);
                 }}
-                className={`px-2.5 py-1 font-mono text-[11px] ${
-                  streamKey === "custom"
-                    ? "bg-[var(--dev-signal)] text-white"
-                    : "text-[var(--dev-signal)]"
+                className={`rounded-[3px] border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                  streamKey === opt.key
+                    ? "border-[var(--dev-signal)] bg-[var(--device-well)] font-medium text-[var(--device-ink)]"
+                    : "border-transparent text-[var(--device-ink-2)] hover:text-[var(--device-ink)]"
                 }`}
               >
-                Из песочницы: {externalStream.label}
+                {opt.label}
               </button>
-              {onClearExternalStream && (
+            ))}
+            {externalStream && (
+              <span className="inline-flex items-center overflow-hidden rounded-[3px] border border-[var(--dev-signal)]">
                 <button
                   type="button"
-                  aria-label="Убрать пользовательский поток"
                   onClick={() => {
-                    onClearExternalStream();
-                    setStreamKey("true_pi");
+                    setStreamKey("custom");
                     synth.setStepIndex(0);
                   }}
-                  className="bg-[var(--device-well)] px-1.5 py-1 text-[var(--device-ink-muted)] hover:text-[var(--device-ink)]"
+                  className={`px-2.5 py-1 font-mono text-[11px] ${
+                    streamKey === "custom"
+                      ? "bg-[var(--dev-signal)] text-white"
+                      : "text-[var(--dev-signal)]"
+                  }`}
                 >
-                  <X className="h-3 w-3" />
+                  Из песочницы: {externalStream.label}
                 </button>
-              )}
-            </span>
-          )}
-        </div>
+                {onClearExternalStream && (
+                  <button
+                    type="button"
+                    aria-label="Убрать пользовательский поток"
+                    onClick={() => {
+                      onClearExternalStream();
+                      setStreamKey("true_pi");
+                      synth.setStepIndex(0);
+                    }}
+                    className="bg-[var(--device-well)] px-1.5 py-1 text-[var(--device-ink-muted)] hover:text-[var(--device-ink)]"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="font-mono text-[11px] text-[var(--device-ink-2)]">
+            {synth.playMode === "breakcore"
+              ? "Брейккор: 16-е доли · Amen-дроби и Reese-бас по champ_carry (9→0/1) и закладкам"
+              : "Ансамбль: 4 независимых математических потока звучат одновременно"}
+          </div>
+        )}
 
-        <div className="flex flex-wrap items-center gap-4 font-sans text-xs text-[var(--device-ink-2)]">
+        <div className="flex flex-wrap items-center gap-3 font-sans text-xs text-[var(--device-ink-2)]">
+          <button
+            type="button"
+            onClick={() => synth.setChordMode((v) => !v)}
+            title="Играть аккордами (трезвучия 1–3–5 при нажатии одной клавиши)"
+            className={`rounded-[3px] border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+              synth.chordMode
+                ? "border-[var(--dev-signal)]/70 bg-[var(--device-well)] text-[var(--device-ink)]"
+                : "border-[var(--device-rule)] text-[var(--device-ink-muted)] hover:text-[var(--device-ink)]"
+            }`}
+          >
+            Аккорды
+          </button>
           <button
             type="button"
             onClick={() => synth.setSustain((v) => !v)}
@@ -347,6 +537,79 @@ export function PiPianoSynth({
         </div>
       </div>
 
+      {/* 4-канальный микшер в режимах Ансамбль и Брейккор */}
+      {synth.playMode !== "solo" && (
+        <div className="mx-5 mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {TRACK_META.map((ch) => {
+            const cfg = tracks[ch.id];
+            const active = synth.trackActivity[ch.id] && !cfg.muted;
+            return (
+              <div
+                key={ch.id}
+                className="hardware-well flex flex-col gap-2 rounded-[4px] border border-[var(--device-rule)] px-3 py-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="h-2 w-2 rounded-full transition-all"
+                      style={{
+                        backgroundColor: cfg.muted
+                          ? "var(--dev-led-off)"
+                          : active
+                            ? "var(--dev-signal)"
+                            : "var(--dev-led-on)",
+                        boxShadow: active ? "0 0 8px var(--dev-signal)" : "none",
+                      }}
+                    />
+                    <span className="font-sans text-xs font-medium text-[var(--device-ink)]">
+                      {ch.label}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTracks((prev) => ({
+                        ...prev,
+                        [ch.id]: { ...prev[ch.id], muted: !prev[ch.id].muted },
+                      }))
+                    }
+                    className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10px] ${
+                      cfg.muted
+                        ? "border-[var(--device-rule)] text-[var(--device-ink-muted)]"
+                        : "border-[var(--dev-signal)]/60 text-[var(--device-ink)]"
+                    }`}
+                  >
+                    {cfg.muted ? "MUTE" : "ON"}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] text-[var(--device-ink-muted)]">{ch.hint}</span>
+                  <select
+                    aria-label={`Поток для ${ch.label}`}
+                    value={cfg.stream}
+                    onChange={(e) =>
+                      setTracks((prev) => ({
+                        ...prev,
+                        [ch.id]: { ...prev[ch.id], stream: e.target.value as PianoStreamKey },
+                      }))
+                    }
+                    className="device-select py-0.5 text-[11px]"
+                  >
+                    {STREAM_OPTIONS.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                    {externalStream && <option value="custom">Свой поток</option>}
+                  </select>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Утопленный OLED-экран ленты цифр во всю ширину */}
       <div className="hardware-well tape-edge-fade mx-5 mt-4 overflow-hidden rounded-[4px] py-2">
         <div className="flex items-center justify-center gap-1 font-mono text-xs tabular-nums">
@@ -379,7 +642,15 @@ export function PiPianoSynth({
       <div className="p-5 pt-4">
         <div ref={keysGridRef} className="hardware-well grid grid-cols-5 gap-2 rounded-[6px] p-2.5 sm:grid-cols-10">
           {Array.from({ length: 10 }, (_, digit) => {
-            const active = synth.activeDigit === digit;
+            const isChordGhost =
+              synth.chordMode &&
+              synth.timbre !== "drums" &&
+              synth.timbre !== "bass" &&
+              synth.activeDigit !== null &&
+              ((synth.activeDigit + 2) % 10 === digit || (synth.activeDigit + 4) % 10 === digit);
+            const active = synth.activeDigit === digit || heldKeys.has(digit) || isChordGhost;
+            const isDrumFillKey = synth.timbre === "drums" && (digit === 0 || digit === 9);
+            const padLabel = synth.timbre === "drums" ? DRUM_PAD_NAMES[digit] : noteNames[digit];
             return (
               <button
                 key={digit}
@@ -414,7 +685,13 @@ export function PiPianoSynth({
                 />
 
                 <div className="flex flex-col items-center gap-0.5">
-                  <span className="font-mono text-[10px] text-[#6E665C]">{noteNames[digit]}</span>
+                  <span
+                    className={`font-mono text-[10px] ${
+                      isDrumFillKey ? "font-semibold text-[#BF4328]" : "text-[#6E665C]"
+                    }`}
+                  >
+                    {padLabel}
+                  </span>
                   <span
                     className={`font-mono text-lg font-semibold tabular-nums ${
                       active ? "text-[#BF4328]" : "text-[#181614]"
