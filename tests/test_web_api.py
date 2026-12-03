@@ -316,10 +316,16 @@ def test_mech_interp_xray_module_invariants():
     attr = out["attribution"]
     assert len(attr["grad_saliency"]) == 32
     assert len(attr["attn_rollout"]) == 32
+    assert len(attr["head_matrix"]) == 32
+    assert len(attr["head_matrix"][0]) == 32
     assert abs(sum(attr["grad_saliency"]) - 1.0) < 1e-3
     assert abs(sum(attr["attn_rollout"]) - 1.0) < 1e-3
     assert len(out["trajectory_pca"]["points"]) == 20
     assert len(out["trajectory_pca"]["explained_variance_ratio"]) == 3
+    ucmp = out["untrained_comparison"]
+    assert ucmp is not None
+    assert len(ucmp["logit_lens_entropy"]) == 3
+    assert len(ucmp["trajectory_pca"]["points"]) == 20
 
 
 def test_mech_interp_xray_endpoint_with_light_model(monkeypatch):

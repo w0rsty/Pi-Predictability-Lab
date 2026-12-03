@@ -175,7 +175,8 @@ export function generateECfBrowser(length: number): number[] {
 export function generateNoisyWithBackdoorBrowser(
   length: number,
   injectBackdoor: boolean,
-  seed = 42
+  seed = 42,
+  triggerProb = 1.0
 ): { digits: number[]; mask: number[] } {
   const n = Math.max(100, Math.min(30_000, Math.floor(length)));
   // Простой Mulberry32 PRNG для воспроизводимости шума в браузере
@@ -186,17 +187,26 @@ export function generateNoisyWithBackdoorBrowser(
     t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
     return (t ^ (t >>> 14)) >>> 0;
   };
+  let pSeed = (seed ^ 0x9e3779b9) >>> 0;
+  const nextProb = () => {
+    pSeed += 0x6d2b79f5;
+    let t = Math.imul(pSeed ^ (pSeed >>> 15), 1 | pSeed);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
   const digits = new Array<number>(n);
   const mask = new Array<number>(n).fill(0);
   for (let i = 0; i < n; i++) {
     digits[i] = nextU32() % 10;
   }
-  if (injectBackdoor) {
+  const pClamped = Math.max(0.0, Math.min(1.0, triggerProb));
+  if (injectBackdoor && pClamped > 0) {
     for (let t = 24; t < n; t++) {
       const a = digits[t - 24];
       const b = digits[t - 7];
       const c = digits[t - 1];
-      if ((a + b) % 10 === 0 && c < 4) {
+      if ((a + b) % 10 === 0 && c < 4 && nextProb() <= pClamped) {
         digits[t] = (4 * a + b + 5) % 10;
         mask[t] = 1;
       }

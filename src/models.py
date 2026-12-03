@@ -100,7 +100,7 @@ class _ChannelLayerNorm1d(nn.Module):
 class DilatedConvBlock(nn.Module):
     """Остаточный 1D-свёрточный блок: Conv1d(k=3, padding=dilation) + Norm + GELU + skip-связь."""
 
-    def __init__(self, channels: int, dilation: int, dropout: float = 0.1, norm_type: str = "batchnorm") -> None:
+    def __init__(self, channels: int, dilation: int, dropout: float = 0.1, norm_type: str = "layernorm") -> None:
         super().__init__()
         # padding=dilation остаётся строго внутри прошлого окна x[0..L-1] (целевой токен x[L] внутрь не попадает)
         self.conv = nn.Conv1d(
@@ -149,7 +149,7 @@ class DigitCNN(nn.Module):
         window_size: int,
         size_tier: str = "medium",
         dropout: float = 0.1,
-        norm_type: str = "batchnorm",
+        norm_type: str = "layernorm",
     ) -> None:
         super().__init__()
         if size_tier not in CAPACITY_BUDGETS:
@@ -278,10 +278,38 @@ class DigitGRU(nn.Module):
             return self.head(self.head_drop(self.head_norm(last_hidden)))
 
 
+def _build_rope_cache(max_len: int, head_dim: int, base: float = 10_000.0) -> tuple[torch.Tensor, torch.Tensor]:
+    """Строит таблицы cos/sin для Rotary Position Embeddings (RoPE) по длине max_len."""
+    if head_dim % 2 != 0:
+        raise ValueError(f"Для RoPE head_dim ({head_dim}) должен быть чётным")
+    inv_freq = 1.0 / (base ** (torch.arange(0, head_dim, 2, dtype=torch.float32) / head_dim))
+    pos = torch.arange(max_len, dtype=torch.float32)
+    freqs = torch.outer(pos, inv_freq)  # (max_len, head_dim // 2)
+    emb = torch.cat((freqs, freqs), dim=-1)  # (max_len, head_dim)
+    return emb.cos(), emb.sin()
+
+
+def _rotate_half(x: torch.Tensor) -> torch.Tensor:
+    half = x.size(-1) // 2
+    return torch.cat((-x[..., half:], x[..., :half]), dim=-1)
+
+
+def _apply_rotary_pos_emb(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    cos: torch.Tensor,
+    sin: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    # q, k: (B, n_heads, L, head_dim); cos, sin: (1, 1, L, head_dim)
+    c = cos.to(dtype=q.dtype, device=q.device)
+    s = sin.to(dtype=q.dtype, device=q.device)
+    return (q * c) + (_rotate_half(q) * s), (k * c) + (_rotate_half(k) * s)
+
+
 class CausalTransformerBlock(nn.Module):
     """Pre-LN GPT-блок: LayerNorm -> нативный SDPA -> Residual -> LayerNorm -> FFN(2*d_model)."""
 
-    def __init__(self, d_model: int, n_heads: int, dropout: float = 0.1) -> None:
+    def __init__(self, d_model: int, n_heads: int, dropout: float = 0.1, use_rope: bool = False) -> None:
         super().__init__()
         if d_model % n_heads != 0:
             raise ValueError(f"d_model ({d_model}) должен делиться на n_heads ({n_heads})")
@@ -289,6 +317,7 @@ class CausalTransformerBlock(nn.Module):
         self.n_heads = n_heads
         self.head_dim = d_model // n_heads
         self.dropout = float(dropout)
+        self.use_rope = bool(use_rope)
 
         self.ln1 = nn.LayerNorm(d_model)
         # Объединённая QKV-проекция (в середине проекта переехал с nn.MultiheadAttention на нативный SDPA;
@@ -313,6 +342,7 @@ class CausalTransformerBlock(nn.Module):
         causal_mask: torch.Tensor | None = None,
         return_attn: bool = False,
         ablate_heads: set[int] | list[int] | tuple[int, ...] | None = None,
+        rope_cos_sin: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor | None]:
         bsz, seq_len, _ = x.shape
         normed = self.ln1(x)
@@ -323,6 +353,15 @@ class CausalTransformerBlock(nn.Module):
         q = q.transpose(1, 2)
         k = k.transpose(1, 2)
         v = v.transpose(1, 2)
+
+        if self.use_rope:
+            if rope_cos_sin is None:
+                cos_raw, sin_raw = _build_rope_cache(seq_len, self.head_dim)
+                cos = cos_raw.unsqueeze(0).unsqueeze(0)
+                sin = sin_raw.unsqueeze(0).unsqueeze(0)
+            else:
+                cos, sin = rope_cos_sin
+            q, k = _apply_rotary_pos_emb(q, k, cos, sin)
 
         attn_weights: torch.Tensor | None = None
         if not return_attn:
@@ -383,15 +422,19 @@ class DigitTransformer(nn.Module):
         size_tier: str = "medium",
         max_len: int = 256,
         dropout: float = 0.1,
+        pos_encoding: str = "learned",
     ) -> None:
         super().__init__()
         if size_tier not in CAPACITY_BUDGETS:
             raise ValueError(f"Неизвестный size_tier='{size_tier}'. Доступны: {list(CAPACITY_BUDGETS)}")
+        if pos_encoding not in ("learned", "rope"):
+            raise ValueError(f"Неизвестный pos_encoding='{pos_encoding}'. Доступны: learned, rope")
 
         self.radix = int(radix)
         self.window_size = int(window_size)
         self.size_tier = size_tier
         self.max_len = int(max_len)
+        self.pos_encoding = pos_encoding
 
         d_model, n_heads, n_layers = _solve_transformer_dims(size_tier)
         self.d_model = d_model
@@ -399,11 +442,23 @@ class DigitTransformer(nn.Module):
         self.n_layers = n_layers
 
         self.token_emb = nn.Embedding(self.radix, d_model)
-        self.pos_emb = nn.Embedding(self.max_len, d_model)
+        if pos_encoding == "learned":
+            self.pos_emb: nn.Embedding | None = nn.Embedding(self.max_len, d_model)
+            self.register_buffer("rope_cos", None, persistent=False)
+            self.register_buffer("rope_sin", None, persistent=False)
+        else:
+            self.pos_emb = None
+            rope_cos, rope_sin = _build_rope_cache(self.max_len, d_model // n_heads)
+            self.register_buffer("rope_cos", rope_cos.unsqueeze(0).unsqueeze(0), persistent=False)
+            self.register_buffer("rope_sin", rope_sin.unsqueeze(0).unsqueeze(0), persistent=False)
         self.emb_drop = nn.Dropout(dropout)
 
+        use_rope = pos_encoding == "rope"
         self.blocks = nn.ModuleList(
-            [CausalTransformerBlock(d_model=d_model, n_heads=n_heads, dropout=dropout) for _ in range(n_layers)]
+            [
+                CausalTransformerBlock(d_model=d_model, n_heads=n_heads, dropout=dropout, use_rope=use_rope)
+                for _ in range(n_layers)
+            ]
         )
         self.ln_f = nn.LayerNorm(d_model)
         self.head = nn.Linear(d_model, self.radix, bias=False)
@@ -414,16 +469,22 @@ class DigitTransformer(nn.Module):
         bool_mask = torch.triu(torch.ones(self.max_len, self.max_len, dtype=torch.bool), diagonal=1)
         self.register_buffer("causal_bool_mask", bool_mask, persistent=False)
 
-    def extract_hidden_states(self, x: torch.Tensor, all_positions: bool = False) -> torch.Tensor:
-        """Извлекает скрытые представления после финального блока и ln_f: (B, d_model) или (B, L, d_model)."""
+    def _encode_inputs(self, x: torch.Tensor) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
         seq_len = x.size(1)
         if seq_len > self.max_len:
             raise ValueError(f"Длина окна ({seq_len}) превышает max_len ({self.max_len})")
+        tok = self.token_emb(x)
+        if self.pos_emb is not None:
+            positions = torch.arange(seq_len, device=x.device)
+            return self.emb_drop(tok + self.pos_emb(positions).unsqueeze(0)), None
+        assert self.rope_cos is not None and self.rope_sin is not None
+        return self.emb_drop(tok), (self.rope_cos[:, :, :seq_len, :], self.rope_sin[:, :, :seq_len, :])
 
-        positions = torch.arange(seq_len, device=x.device)
-        h = self.emb_drop(self.token_emb(x) + self.pos_emb(positions).unsqueeze(0))
+    def extract_hidden_states(self, x: torch.Tensor, all_positions: bool = False) -> torch.Tensor:
+        """Извлекает скрытые представления после финального блока и ln_f: (B, d_model) или (B, L, d_model)."""
+        h, rope_pair = self._encode_inputs(x)
         for block in self.blocks:
-            h, _ = block(h, causal_mask=None, return_attn=False)
+            h, _ = block(h, causal_mask=None, return_attn=False, rope_cos_sin=rope_pair)
 
         with torch.amp.autocast(device_type=x.device.type, enabled=False):
             if all_positions:
@@ -438,9 +499,6 @@ class DigitTransformer(nn.Module):
     ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
         """Прямой проход с обнулением указанных голов внимания (layer_idx, head_idx)."""
         seq_len = x.size(1)
-        if seq_len > self.max_len:
-            raise ValueError(f"Длина окна ({seq_len}) превышает max_len ({self.max_len})")
-
         layer_map: dict[int, list[int]] = {}
         if isinstance(ablate_heads, dict):
             for l_idx, heads in ablate_heads.items():
@@ -449,8 +507,7 @@ class DigitTransformer(nn.Module):
             for l_idx, h_idx in ablate_heads:
                 layer_map.setdefault(int(l_idx), []).append(int(h_idx))
 
-        positions = torch.arange(seq_len, device=x.device)
-        h = self.emb_drop(self.token_emb(x) + self.pos_emb(positions).unsqueeze(0))
+        h, rope_pair = self._encode_inputs(x)
         mask = self.causal_bool_mask[:seq_len, :seq_len] if return_attn else None
 
         attn_layers: list[torch.Tensor] = []
@@ -460,6 +517,7 @@ class DigitTransformer(nn.Module):
                 causal_mask=mask,
                 return_attn=return_attn,
                 ablate_heads=layer_map.get(l_idx),
+                rope_cos_sin=rope_pair,
             )
             if return_attn and attn_w is not None:
                 attn_layers.append(attn_w)
@@ -503,7 +561,7 @@ def build_model(
             window_size=window_size,
             size_tier=size_tier,
             dropout=float(kwargs.get("dropout", 0.1)),
-            norm_type=str(kwargs.get("norm_type", "batchnorm")),
+            norm_type=str(kwargs.get("norm_type", "layernorm")),
         )
     if arch_norm == "gru":
         return DigitGRU(
@@ -520,5 +578,6 @@ def build_model(
             size_tier=size_tier,
             max_len=int(kwargs.get("max_len", 256)),
             dropout=float(kwargs.get("dropout", 0.1)),
+            pos_encoding=str(kwargs.get("pos_encoding", "learned")),
         )
     raise ValueError(f"Архитектура '{arch}' ещё не реализована на текущем шаге")

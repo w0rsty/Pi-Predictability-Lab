@@ -203,20 +203,35 @@ function DualDreamWalkCanvas({
     ctx.fill();
   }, [dreamTokens, truthTokens, radix, hasTruth]);
 
+  const calcDisp = (seq: number[]) => {
+    let x = 0;
+    let y = 0;
+    const stepAngle = (Math.PI * 2) / Math.max(2, radix);
+    for (let i = 0; i < seq.length; i++) {
+      x += Math.cos(seq[i] * stepAngle);
+      y += Math.sin(seq[i] * stepAngle);
+    }
+    return Math.hypot(x, y);
+  };
+  const dreamDisp = calcDisp(dreamTokens);
+  const compareLen = hasTruth ? Math.min(truthTokens.length, Math.max(dreamTokens.length, 1)) : 0;
+  const truthDisp = compareLen > 0 ? calcDisp(truthTokens.slice(0, compareLen)) : 0;
+  const brownianExpected = Math.sqrt(Math.max(1, dreamTokens.length));
+
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
         <span className="text-[var(--device-ink-2)]">Двойной 2D Random Walk (из одной точки)</span>
-        <div className="flex items-center gap-4 text-[10px]">
+        <div className="flex flex-wrap items-center gap-4 text-[10px]">
           {hasTruth && (
             <span className="flex items-center gap-1.5 text-[#5E9EA8]">
               <span className="inline-block h-0.5 w-3 bg-[#5E9EA8]" />
-              Реальное продолжение
+              Реальное продолжение (R={truthDisp.toFixed(1)})
             </span>
           )}
           <span className="flex items-center gap-1.5 text-[#DF6244]">
             <span className="inline-block h-0.5 w-3 bg-[#DF6244]" />
-            Сон трансформера
+            Сон трансформера (R={dreamDisp.toFixed(1)}, √N={brownianExpected.toFixed(1)})
           </span>
         </div>
       </div>

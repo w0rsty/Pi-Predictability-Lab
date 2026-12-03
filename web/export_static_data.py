@@ -128,7 +128,7 @@ def build_lab_data() -> dict[str, Any]:
             "seed": int(config.get("seed", 42)),
             "mde_pp": 0.27,
             "se_pp": 0.095,
-            "cpu_tests_count": 44,
+            "cpu_tests_count": 45,
             "architectures": ["DigitMLP", "DigitCNN", "DigitGRU", "DigitTransformer"],
             "budget_params": "~250K",
         },

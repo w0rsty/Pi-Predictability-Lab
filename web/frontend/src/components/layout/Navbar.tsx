@@ -1,4 +1,4 @@
-import { Moon, Sun } from "lucide-react";
+import { BookOpen, Compass, Moon, Sun } from "lucide-react";
 import { motion } from "motion/react";
 import type { GpuConnectionStatus } from "../../hooks/useLocalGpu";
 import type { HealthResponse, TabId, ThemeMode } from "../../types/lab";
@@ -11,6 +11,8 @@ interface NavbarProps {
   gpuStatus: GpuConnectionStatus;
   gpuHealth: HealthResponse | null;
   onOpenGpuModal: () => void;
+  onStartTour?: () => void;
+  onOpenGlossary?: () => void;
 }
 
 const TABS: Array<{
@@ -32,6 +34,8 @@ export function Navbar({
   gpuStatus,
   gpuHealth,
   onOpenGpuModal,
+  onStartTour,
+  onOpenGlossary,
 }: NavbarProps) {
   const isConnected = gpuStatus === "connected" && gpuHealth !== null;
   const gpuLabel = isConnected
@@ -97,8 +101,30 @@ export function Navbar({
           })}
         </nav>
 
-        {/* Правая панель: статус GPU, тема, GitHub */}
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        {/* Правая панель: экскурсия, словарь, статус GPU, тема, GitHub */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+          {onStartTour && (
+            <button
+              type="button"
+              onClick={onStartTour}
+              title="Интерактивная экскурсия по лаборатории (7 актов)"
+              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--rule-strong)] px-2 py-1 font-sans text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--sig-h1)] hover:text-[var(--sig-h1)]"
+            >
+              <Compass className="h-3.5 w-3.5 text-[var(--sig-h1)]" />
+              <span className="hidden lg:inline">Экскурсия</span>
+            </button>
+          )}
+          {onOpenGlossary && (
+            <button
+              type="button"
+              onClick={onOpenGlossary}
+              title="Словарь терминов, формул и мини-калькуляторов"
+              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--rule-strong)] px-2 py-1 font-sans text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--sig-h1)] hover:text-[var(--sig-h1)]"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-[var(--sig-h1)]" />
+              <span className="hidden lg:inline">Словарь</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenGpuModal}

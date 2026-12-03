@@ -587,9 +587,13 @@ export interface TokenAttributionData {
   grad_saliency: number[];
   attn_rollout: number[];
   head_attn: number[];
+  head_matrix?: number[][];
+  head_matrix_q_start?: number;
   head_label: string;
   focus_layer: number;
   focus_head: number;
+  n_layers?: number;
+  n_heads?: number;
   saliency_max_mean_ratio: number;
   rollout_max_mean_ratio: number;
   raw_grad_norm: number;
@@ -619,6 +623,12 @@ export interface TrajectoryPcaData {
   points: TrajectoryPcaPoint[];
 }
 
+export interface UntrainedXRayComparison {
+  logit_lens_entropy: number[];
+  logit_lens_top1_probs: number[];
+  trajectory_pca: TrajectoryPcaData;
+}
+
 export interface MechInterpXRayEntry {
   id?: string;
   dataset?: string;
@@ -634,6 +644,7 @@ export interface MechInterpXRayEntry {
   logit_lens: LogitLensData;
   attribution: TokenAttributionData;
   trajectory_pca: TrajectoryPcaData;
+  untrained_comparison?: UntrainedXRayComparison | null;
   elapsed_ms?: number;
 }
 
@@ -757,9 +768,13 @@ export interface TokenAttributionData {
   grad_saliency: number[];
   attn_rollout: number[];
   head_attn: number[];
+  head_matrix?: number[][];
+  head_matrix_q_start?: number;
   head_label: string;
   focus_layer: number;
   focus_head: number;
+  n_layers?: number;
+  n_heads?: number;
   saliency_max_mean_ratio: number;
   rollout_max_mean_ratio: number;
   raw_grad_norm: number;
@@ -789,6 +804,12 @@ export interface TrajectoryPcaData {
   points: TrajectoryPcaPoint[];
 }
 
+export interface UntrainedXRayComparison {
+  logit_lens_entropy: number[];
+  logit_lens_top1_probs: number[];
+  trajectory_pca: TrajectoryPcaData;
+}
+
 export interface MechInterpXRayEntry {
   id?: string;
   dataset?: string;
@@ -804,6 +825,7 @@ export interface MechInterpXRayEntry {
   logit_lens: LogitLensData;
   attribution: TokenAttributionData;
   trajectory_pca: TrajectoryPcaData;
+  untrained_comparison?: UntrainedXRayComparison | null;
   elapsed_ms?: number;
 }
 

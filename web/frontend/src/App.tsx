@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { MotionConfig } from "motion/react";
+import { GlossaryDrawer } from "./components/layout/GlossaryDrawer";
+import { GuidedTourWidget } from "./components/layout/GuidedTourWidget";
 import { LocalGpuModal } from "./components/layout/LocalGpuModal";
 import { Navbar } from "./components/layout/Navbar";
 import type { PianoStreamKey } from "./components/hero/PiPianoSynth";
@@ -17,6 +19,8 @@ export function App() {
   const gpu = useLocalGpu();
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [gpuModalOpen, setGpuModalOpen] = useState<boolean>(false);
+  const [tourOpen, setTourOpen] = useState<boolean>(false);
+  const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
   const [labData, setLabData] = useState<LabData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [externalPianoStream, setExternalPianoStream] = useState<{
@@ -61,6 +65,12 @@ export function App() {
           gpuStatus={gpu.status}
           gpuHealth={gpu.health}
           onOpenGpuModal={() => setGpuModalOpen(true)}
+          onStartTour={() => {
+            setActiveTab("overview");
+            setTourOpen(true);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onOpenGlossary={() => setGlossaryOpen(true)}
         />
 
         <main className="relative z-10 mx-auto max-w-[1360px] px-5 pt-8 sm:px-6 lg:px-12 lg:pt-10">
@@ -162,6 +172,24 @@ export function App() {
           error={gpu.error}
           onConnect={gpu.connect}
           onDisconnect={gpu.disconnect}
+        />
+
+        <GuidedTourWidget
+          open={tourOpen}
+          onClose={() => setTourOpen(false)}
+          onNavigateTab={setActiveTab}
+          onOpenGlossary={() => setGlossaryOpen(true)}
+        />
+
+        <GlossaryDrawer
+          open={glossaryOpen}
+          onClose={() => setGlossaryOpen(false)}
+          onJumpToLab={(tab, scrollY) => {
+            setActiveTab(tab);
+            window.setTimeout(() => {
+              window.scrollTo({ top: scrollY ?? 0, behavior: "smooth" });
+            }, 80);
+          }}
         />
       </div>
     </MotionConfig>

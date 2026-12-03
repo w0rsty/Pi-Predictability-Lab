@@ -163,12 +163,38 @@ def test_medium_parameter_counts_exact() -> None:
         m = build_model(arch=arch, radix=10, window_size=64, size_tier="medium")
         assert count_parameters(m) == count
 
-    cnn_ln = build_model(arch="cnn", radix=10, window_size=64, size_tier="medium", norm_type="layernorm")
-    assert count_parameters(cnn_ln) == expected["cnn"]
-    cnn_ln.eval()
+    cnn_default = build_model(arch="cnn", radix=10, window_size=64, size_tier="medium")
+    assert isinstance(cnn_default, DigitCNN)
+    assert cnn_default.norm_type == "layernorm"
+    assert count_parameters(cnn_default) == expected["cnn"]
+
+    cnn_bn = build_model(arch="cnn", radix=10, window_size=64, size_tier="medium", norm_type="batchnorm")
+    assert cnn_bn.norm_type == "batchnorm"
+    assert count_parameters(cnn_bn) == expected["cnn"]
+    cnn_default.eval()
     x_ln = torch.randint(0, 10, (2, 64), dtype=torch.long)
-    out_ln = cnn_ln(x_ln)
+    out_ln = cnn_default(x_ln)
     assert out_ln.shape == (2, 10) and torch.isfinite(out_ln).all()
+
+
+def test_rope_transformer_causality_and_sdpa_parity() -> None:
+    torch.manual_seed(7)
+    tr_rope = DigitTransformer(radix=10, window_size=16, size_tier="light", dropout=0.0, pos_encoding="rope").eval()
+    assert tr_rope.pos_emb is None
+
+    x1 = torch.randint(0, 10, (2, 16), dtype=torch.long)
+    x2 = x1.clone()
+    x2[:, 10:] = (x2[:, 10:] + 3) % 10
+
+    with torch.no_grad():
+        h1 = tr_rope.extract_hidden_states(x1, all_positions=True)
+        h2 = tr_rope.extract_hidden_states(x2, all_positions=True)
+        assert torch.allclose(h1[:, :10, :], h2[:, :10, :], atol=1e-5)
+
+        logits_sdpa = tr_rope(x1, return_attn=False)
+        logits_manual, attn = tr_rope(x1, return_attn=True)
+        assert torch.allclose(logits_sdpa, logits_manual, atol=1e-5)
+        assert attn.shape == (2, tr_rope.n_layers, tr_rope.n_heads, 16, 16)
 
 
 def test_train_model_real_2_epoch_run_param_groups_and_no_restore(tmp_path) -> None:

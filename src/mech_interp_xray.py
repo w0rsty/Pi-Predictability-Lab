@@ -18,7 +18,6 @@ def _entropy_bits_from_probs(probs: torch.Tensor) -> float:
 def _resolve_confidence(top1_prob: float, radix: int, entropy_bits: float) -> dict[str, Any]:
     max_entropy = math.log2(max(2, radix))
     uniform_prob = 1.0 / max(2, radix)
-    # Сигнал считаем выраженным, если уверенность заметно выше случайного уровня, а энтропия ниже потолка
     signal_present = (top1_prob >= max(uniform_prob * 2.0, 0.25)) or (entropy_bits <= max_entropy - 0.35)
     return {
         "signal_present": bool(signal_present),
@@ -36,18 +35,16 @@ def compute_logit_lens(
     if ctx.ndim != 2 or ctx.size(0) != 1:
         raise ValueError(f"Ожидается тензор формы (1, L), получено {tuple(ctx.shape)}")
 
-    seq_len = int(ctx.size(1))
-    positions = torch.arange(seq_len, device=ctx.device)
     was_training = model.training
     model.eval()
     try:
         with torch.no_grad():
-            h = model.token_emb(ctx) + model.pos_emb(positions).unsqueeze(0)
+            h, rope_pair = model._encode_inputs(ctx)
             stages: list[tuple[str, str, torch.Tensor]] = [
                 ("embed", "Embed (токен + позиция)", h),
             ]
             for l_idx, block in enumerate(model.blocks):
-                h, _ = block(h, causal_mask=None, return_attn=False)
+                h, _ = block(h, causal_mask=None, return_attn=False, rope_cos_sin=rope_pair)
                 stages.append((f"layer_{l_idx}", f"Layer {l_idx + 1}", h))
 
             head_w = model.head.weight.float()
@@ -86,24 +83,23 @@ def compute_token_attribution(
     target_digit: int | None = None,
     focus_layer: int | None = None,
     focus_head: int | None = None,
+    max_query_rows: int = 48,
 ) -> dict[str, Any]:
-    """Считает Input-Grad Saliency и Attention Rollout по всем позициям окна ctx."""
+    """Считает Input-Grad Saliency, Attention Rollout и матрицу внимания головы по окну ctx."""
     if ctx.ndim != 2 or ctx.size(0) != 1:
         raise ValueError(f"Ожидается тензор формы (1, L), получено {tuple(ctx.shape)}")
 
     seq_len = int(ctx.size(1))
-    positions = torch.arange(seq_len, device=ctx.device)
     was_training = model.training
     model.eval()
     try:
-        # 1. Градиентная важность входных позиций относительно выбранного класса (top1 предсказание)
         with torch.no_grad():
-            emb_base = model.token_emb(ctx) + model.pos_emb(positions).unsqueeze(0)
+            emb_base, rope_pair = model._encode_inputs(ctx)
         emb_in = emb_base.detach().clone().requires_grad_(True)
         h = emb_in
         attns: list[torch.Tensor] = []
         for block in model.blocks:
-            h, aw = block(h, return_attn=True)
+            h, aw = block(h, return_attn=True, rope_cos_sin=rope_pair)
             if aw is not None:
                 attns.append(aw[0].detach())
 
@@ -120,7 +116,6 @@ def compute_token_attribution(
         grad_norm_sum = float(grad_norms.sum())
         grad_saliency = grad_norms / max(grad_norm_sum, 1e-12)
 
-        # 2. Канонический Attention Rollout от финальной позиции seq_len - 1
         eye = torch.eye(seq_len, device=ctx.device, dtype=torch.float32)
         rollout_mat = eye
         for aw in attns:
@@ -131,21 +126,20 @@ def compute_token_attribution(
         attn_rollout = rollout_mat[-1].cpu().numpy()
         attn_rollout = attn_rollout / max(float(attn_rollout.sum()), 1e-12)
 
-        # 3. Карта внимания конкретной головы (либо усреднение первого/выбранного слоя)
         sel_layer = 0 if focus_layer is None else max(0, min(len(attns) - 1, int(focus_layer)))
         if focus_head is not None and 0 <= int(focus_head) < model.n_heads:
             sel_head = int(focus_head)
-            head_vec = attns[sel_layer][sel_head, -1].float().cpu().numpy()
-            head_label = f"L{sel_layer}·H{sel_head}"
         else:
-            # Берём голову с максимальным пиком на не-последних позициях в выбранном слое
             layer_last = attns[sel_layer][:, -1, :].float().cpu().numpy()
             non_last_max = layer_last[:, :-1].max(axis=1) if seq_len > 1 else layer_last.max(axis=1)
             sel_head = int(np.argmax(non_last_max))
-            head_vec = layer_last[sel_head]
-            head_label = f"L{sel_layer}·H{sel_head}"
 
-        head_vec = head_vec / max(float(head_vec.sum()), 1e-12)
+        head_full = attns[sel_layer][sel_head].float().cpu().numpy()  # (L, L)
+        head_vec = head_full[-1] / max(float(head_full[-1].sum()), 1e-12)
+        head_label = f"L{sel_layer}·H{sel_head}"
+
+        q_start = max(0, seq_len - int(max_query_rows))
+        head_submatrix = np.round(head_full[q_start:, :], 3).tolist()
     finally:
         model.zero_grad(set_to_none=True)
         if was_training:
@@ -178,9 +172,13 @@ def compute_token_attribution(
         "grad_saliency": [round(float(x), 5) for x in grad_saliency.tolist()],
         "attn_rollout": [round(float(x), 5) for x in attn_rollout.tolist()],
         "head_attn": [round(float(x), 5) for x in head_vec.tolist()],
+        "head_matrix": head_submatrix,
+        "head_matrix_q_start": int(q_start),
         "head_label": head_label,
         "focus_layer": sel_layer,
         "focus_head": sel_head,
+        "n_layers": int(model.n_layers),
+        "n_heads": int(model.n_heads),
         "saliency_max_mean_ratio": round(sal_peak, 2),
         "rollout_max_mean_ratio": round(roll_peak, 2),
         "raw_grad_norm": round(grad_norm_sum, 4),
@@ -264,6 +262,24 @@ def compute_hidden_trajectory_pca(
     }
 
 
+def _build_untrained_reference(model: DigitTransformer, seed: int = 42) -> DigitTransformer:
+    """Создаёт контрольную копию DigitTransformer со случайной инициализацией без изменения RNG."""
+    device = next(model.parameters()).device
+    devices = [device.index or 0] if device.type == "cuda" else []
+    with torch.random.fork_rng(devices=devices, enabled=True):
+        torch.manual_seed(seed)
+        if device.type == "cuda":
+            torch.cuda.manual_seed_all(seed)
+        ref = DigitTransformer(
+            radix=model.radix,
+            window_size=model.window_size,
+            size_tier=model.size_tier,
+            max_len=model.max_len,
+            pos_encoding=model.pos_encoding,
+        ).to(device).eval()
+    return ref
+
+
 def analyze_xray_sample(
     model: DigitTransformer,
     digits_seq: np.ndarray,
@@ -273,8 +289,9 @@ def analyze_xray_sample(
     traj_steps: int = 80,
     focus_layer: int | None = None,
     focus_head: int | None = None,
+    include_untrained: bool = True,
 ) -> dict[str, Any]:
-    """Полный X-Ray анализ для одного окна: Logit Lens, Token Attribution и 3D-траектория."""
+    """Полный X-Ray анализ для одного окна: Logit Lens, Token Attribution, 3D-траектория и необученный контроль."""
     max_idx = len(digits_seq) - window_size - 1
     if max_idx < 0:
         raise ValueError("Недостаточно цифр для окна заданного размера")
@@ -304,6 +321,24 @@ def analyze_xray_sample(
         mask_seq=mask_seq,
     )
 
+    untrained_cmp: dict[str, Any] | None = None
+    if include_untrained:
+        ref_model = _build_untrained_reference(model)
+        ref_lens = compute_logit_lens(ref_model, ctx_t, target_digit=target)
+        ref_traj = compute_hidden_trajectory_pca(
+            ref_model,
+            digits_seq=digits_seq,
+            window_size=window_size,
+            start_idx=traj_start,
+            steps=traj_steps,
+            mask_seq=mask_seq,
+        )
+        untrained_cmp = {
+            "logit_lens_entropy": [st["entropy_bits"] for st in ref_lens["stages"]],
+            "logit_lens_top1_probs": [st["top1_prob"] for st in ref_lens["stages"]],
+            "trajectory_pca": ref_traj,
+        }
+
     return {
         "sample_idx": int(idx),
         "window_size": int(window_size),
@@ -313,4 +348,5 @@ def analyze_xray_sample(
         "logit_lens": logit_lens,
         "attribution": attribution,
         "trajectory_pca": trajectory,
+        "untrained_comparison": untrained_cmp,
     }

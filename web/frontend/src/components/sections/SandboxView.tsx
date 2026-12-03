@@ -102,6 +102,7 @@ export function SandboxView({
   const [formula, setFormula] = useState("sqrt(5)");
   const [customRaw, setCustomRaw] = useState("");
   const [injectBackdoor, setInjectBackdoor] = useState(true);
+  const [triggerProb, setTriggerProb] = useState(1.0);
 
   const initialRat = useMemo(() => generateRationalBrowser(1, 97, 2000, 10), []);
   const [digits, setDigits] = useState<number[]>(initialRat.digits);
@@ -195,21 +196,22 @@ export function SandboxView({
     }
   };
 
-  const runBackdoorSynth = () => {
+  const runBackdoorSynth = (probOverride?: number) => {
     const safeLen = Math.max(200, Math.min(10000, Math.floor(length) || 2000));
-    const res = generateNoisyWithBackdoorBrowser(safeLen, injectBackdoor, 42);
+    const effProb = probOverride ?? triggerProb;
+    const res = generateNoisyWithBackdoorBrowser(safeLen, injectBackdoor, 42, effProb);
     const trigCount = res.mask.reduce((a, b) => a + b, 0);
     setDigits(res.digits);
     setMask(res.mask);
     setSeqRadix(10);
-    setLabel(injectBackdoor ? "PRNG + Backdoor" : "Mulberry32 шум");
+    setLabel(injectBackdoor ? `PRNG + Backdoor (p=${Math.round(effProb * 100)}%)` : "Mulberry32 шум");
     setPeriodInfo(null);
     setServerResult(null);
     setOnnxResult(null);
     setOnnxError(null);
     setStatusMsg(
       injectBackdoor
-        ? `Синтезирован поток ${safeLen} цифр с ${trigCount} закладками (t-24, t-7)`
+        ? `Синтезирован поток ${safeLen} цифр: ${trigCount} закладок при p=${Math.round(effProb * 100)}% (t-24, t-7)`
         : `Синтезирован чистый шум без закладок (${safeLen} цифр)`
     );
   };
@@ -532,22 +534,67 @@ export function SandboxView({
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between pt-2">
-                    <label className="flex items-center gap-2 font-sans text-xs text-[var(--ink-2)]">
-                      <input
-                        type="checkbox"
-                        checked={injectBackdoor}
-                        onChange={(e) => setInjectBackdoor(e.target.checked)}
-                      />
-                      Вшить закладку (t-24, t-7)
-                    </label>
-                    <button
-                      type="button"
-                      onClick={runBackdoorSynth}
-                      className="rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg-alt)] px-3 py-1 font-sans text-xs font-medium text-[var(--ink)] hover:border-[var(--ink)]"
-                    >
-                      Синтезировать
-                    </button>
+                  <div className="space-y-3 pt-2">
+                    <div className="flex items-center justify-between">
+                      <label className="flex items-center gap-2 font-sans text-xs text-[var(--ink-2)]">
+                        <input
+                          type="checkbox"
+                          checked={injectBackdoor}
+                          onChange={(e) => setInjectBackdoor(e.target.checked)}
+                        />
+                        Вшить закладку (t-24, t-7)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => runBackdoorSynth()}
+                        className="rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg-alt)] px-3 py-1 font-sans text-xs font-medium text-[var(--ink)] hover:border-[var(--ink)]"
+                      >
+                        Синтезировать
+                      </button>
+                    </div>
+
+                    {injectBackdoor && (
+                      <div className="space-y-2 rounded-[4px] border border-[var(--rule)] bg-[var(--bg)]/60 p-3">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-[var(--ink-2)]">Порог сигнал / шум (p триггера)</span>
+                          <span className="font-mono font-medium text-[var(--sig-h1)]">
+                            {Math.round(triggerProb * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.05}
+                          max={1.0}
+                          step={0.05}
+                          value={triggerProb}
+                          onChange={(e) => {
+                            const p = Number(e.target.value);
+                            setTriggerProb(p);
+                            runBackdoorSynth(p);
+                          }}
+                          className="w-full accent-[var(--sig-h1)]"
+                        />
+                        <div className="flex flex-wrap gap-1.5">
+                          {[0.05, 0.25, 0.5, 1.0].map((pVal) => (
+                            <button
+                              key={pVal}
+                              type="button"
+                              onClick={() => {
+                                setTriggerProb(pVal);
+                                runBackdoorSynth(pVal);
+                              }}
+                              className={`rounded-[3px] border px-2 py-0.5 font-mono text-[11px] ${
+                                Math.abs(triggerProb - pVal) < 0.01
+                                  ? "border-[var(--sig-h1)] text-[var(--sig-h1)]"
+                                  : "border-[var(--rule)] text-[var(--ink-2)]"
+                              }`}
+                            >
+                              p={Math.round(pVal * 100)}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 

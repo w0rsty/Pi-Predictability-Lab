@@ -62,10 +62,12 @@ export function TransformerXRayPanel({
   const [liveError, setLiveError] = useState<string | null>(null);
 
   const [attrMode, setAttrMode] = useState<AttributionMode>("grad_saliency");
+  const [attrView, setAttrView] = useState<"strip" | "matrix">("strip");
   const [hoveredPos, setHoveredPos] = useState<number | null>(null);
   const [focusLayer, setFocusLayer] = useState<number>(0);
   const [focusHead, setFocusHead] = useState<number | null>(null);
 
+  const [trajSource, setTrajSource] = useState<"trained" | "untrained">("trained");
   const [trajCursor, setTrajCursor] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
 
@@ -77,7 +79,11 @@ export function TransformerXRayPanel({
     PRESET_DATASET_MAP[selectedId] ??
     "csprng_backdoor";
 
-  const totalSteps = activeEntry?.trajectory_pca.points.length ?? 0;
+  const activeTraj =
+    trajSource === "untrained" && activeEntry?.untrained_comparison
+      ? activeEntry.untrained_comparison.trajectory_pca
+      : activeEntry?.trajectory_pca;
+  const totalSteps = activeTraj?.points.length ?? 0;
 
   useEffect(() => {
     setTrajCursor(Math.max(0, Math.min(24, totalSteps - 1)));
@@ -158,7 +164,8 @@ export function TransformerXRayPanel({
 
   const lens = activeEntry.logit_lens;
   const attr = activeEntry.attribution;
-  const traj = activeEntry.trajectory_pca;
+  const untrainedCmp = activeEntry.untrained_comparison ?? null;
+  const traj = activeTraj ?? activeEntry.trajectory_pca;
   const points = traj.points;
   const clampedCursor = Math.min(trajCursor, Math.max(0, points.length - 1));
   const currentPoint = points[clampedCursor];
@@ -344,26 +351,39 @@ export function TransformerXRayPanel({
                 y: lens.stages.map((s) => s.entropy_bits),
                 type: "scatter",
                 mode: "lines+markers",
-                name: "Энтропия H (бит)",
+                name: "Обученная модель",
                 line: { color: c.h1, width: 2 },
                 marker: { size: 7, color: c.h1 },
               },
+              ...(untrainedCmp && untrainedCmp.logit_lens_entropy.length === stageLabels.length
+                ? [
+                    {
+                      x: stageLabels,
+                      y: untrainedCmp.logit_lens_entropy,
+                      type: "scatter" as const,
+                      mode: "lines+markers" as const,
+                      name: "До обучения (контроль)",
+                      line: { color: c.h0, width: 1.5, dash: "dot" as const },
+                      marker: { size: 5, color: c.h0 },
+                    },
+                  ]
+                : []),
               {
                 x: stageLabels,
                 y: lens.stages.map((s) => (s.target_prob ?? 0) * Math.log2(lens.radix)),
                 type: "bar",
-                name: "Доля уверенности в цели (норм.)",
-                opacity: 0.25,
+                name: "Уверенность в цели",
+                opacity: 0.22,
                 marker: { color: c.h0 },
               },
             ]}
             layout={{
-              margin: { l: 44, r: 12, t: 10, b: 38 },
+              margin: { l: 44, r: 12, t: 16, b: 38 },
               yaxis: {
                 title: { text: "Бит" },
-                range: [0, Number((Math.log2(lens.radix) + 0.3).toFixed(2))],
+                range: [0, Number((Math.log2(lens.radix) + 0.35).toFixed(2))],
               },
-              showlegend: false,
+              legend: { orientation: "h", y: 1.24, font: { size: 10 } },
             }}
           />
 
@@ -434,20 +454,67 @@ export function TransformerXRayPanel({
             ))}
 
             {isGpuConnected && (
-              <select
-                aria-label="Слой внимания"
-                value={focusLayer}
-                onChange={(e) => {
-                  const l = Number(e.target.value);
-                  setFocusLayer(l);
-                  void runLiveInspect({ layer: l, head: focusHead });
-                }}
-                className="desk-select text-xs"
-              >
-                <option value={0}>Слой 0</option>
-                <option value={1}>Слой 1</option>
-                <option value={2}>Слой 2</option>
-              </select>
+              <>
+                <select
+                  aria-label="Слой внимания"
+                  value={focusLayer}
+                  onChange={(e) => {
+                    const l = Number(e.target.value);
+                    setFocusLayer(l);
+                    void runLiveInspect({ layer: l, head: focusHead });
+                  }}
+                  className="desk-select text-xs"
+                >
+                  {Array.from({ length: attr.n_layers ?? 3 }, (_, i) => (
+                    <option key={i} value={i}>
+                      Слой {i}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Голова внимания"
+                  value={focusHead ?? attr.focus_head}
+                  onChange={(e) => {
+                    const h = Number(e.target.value);
+                    setFocusHead(h);
+                    void runLiveInspect({ layer: focusLayer, head: h });
+                  }}
+                  className="desk-select text-xs"
+                >
+                  {Array.from({ length: attr.n_heads ?? 4 }, (_, i) => (
+                    <option key={i} value={i}>
+                      Голова H{i}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+
+            {attr.head_matrix && attr.head_matrix.length > 0 && (
+              <div className="ml-1 flex rounded-[3px] border border-[var(--rule-strong)] p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setAttrView("strip")}
+                  className={`rounded-[2px] px-2 py-0.5 ${
+                    attrView === "strip"
+                      ? "bg-[var(--ink)] text-[var(--bg)]"
+                      : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  Лента
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAttrView("matrix")}
+                  className={`rounded-[2px] px-2 py-0.5 ${
+                    attrView === "matrix"
+                      ? "bg-[var(--ink)] text-[var(--bg)]"
+                      : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  Матрица Q×K
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -496,7 +563,53 @@ export function TransformerXRayPanel({
           </div>
         </div>
 
-        {/* Лента токенов окна */}
+        {/* Лента токенов окна или треугольная матрица Q×K */}
+        {attrView === "matrix" && attr.head_matrix && attr.head_matrix.length > 0 ? (
+          <div className="rounded-[4px] border border-[var(--rule)] bg-[var(--paper-sunk)]/40 p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--ink-2)]">
+              <span>
+                Каузальная матрица внимания головы <strong className="text-[var(--ink)]">{attr.head_label}</strong>{" "}
+                (последние {attr.head_matrix.length} запросов × {attr.window_size} ключей)
+              </span>
+              <span>Диагональ вниз = сдвиг на фиксированный лаг (например, t−24, t−7 или t−96)</span>
+            </div>
+            <PlotlyChart
+              theme={theme}
+              height={340}
+              data={[
+                {
+                  z: attr.head_matrix,
+                  x: Array.from({ length: attr.window_size }, (_, k) => k),
+                  y: Array.from(
+                    { length: attr.head_matrix.length },
+                    (_, i) => (attr.head_matrix_q_start ?? 0) + i
+                  ),
+                  type: "heatmap",
+                  colorscale:
+                    theme === "dark"
+                      ? [
+                          [0, "#141312"],
+                          [0.25, "#362B23"],
+                          [1, "#E06D4F"],
+                        ]
+                      : [
+                          [0, "#FAF8F3"],
+                          [0.25, "#E8D4B4"],
+                          [1, "#C44D34"],
+                        ],
+                  zmin: 0,
+                  colorbar: { title: { text: "Вес" }, thickness: 12 },
+                  hovertemplate: "Query pos %{y} → Key pos %{x}: %{z:.3f}<extra></extra>",
+                },
+              ]}
+              layout={{
+                margin: { l: 54, r: 44, t: 12, b: 44 },
+                xaxis: { title: { text: "Позиция Key в окне (от прошлого к настоящему)" } },
+                yaxis: { title: { text: "Позиция Query" }, autorange: "reversed" },
+              }}
+            />
+          </div>
+        ) : (
         <div className="rounded-[4px] border border-[var(--rule)] bg-[var(--paper-sunk)]/40 p-3">
           <div className="flex flex-wrap gap-1">
             {attr.digits.map((d, pos) => {
@@ -554,6 +667,7 @@ export function TransformerXRayPanel({
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* ВИДЖЕТ 3: 3D PCA ТРАЕКТОРИЯ СКРЫТЫХ СОСТОЯНИЙ */}
@@ -573,7 +687,34 @@ export function TransformerXRayPanel({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {untrainedCmp && (
+              <div className="flex rounded-[3px] border border-[var(--rule-strong)] p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setTrajSource("trained")}
+                  className={`rounded-[2px] px-2.5 py-1 ${
+                    trajSource === "trained"
+                      ? "bg-[var(--sig-h1)] font-medium text-white"
+                      : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  Обученная
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTrajSource("untrained")}
+                  className={`rounded-[2px] px-2.5 py-1 ${
+                    trajSource === "untrained"
+                      ? "bg-[var(--ink)] font-medium text-[var(--bg)]"
+                      : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  До обучения
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => setIsPlaying((v) => !v)}
