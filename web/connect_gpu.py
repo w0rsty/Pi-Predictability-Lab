@@ -378,7 +378,8 @@ def _try_ssh(port: int, token: str, site_origin: str, log_dir: Path) -> tuple[Tu
     if not shutil.which("ssh"):
         return None, "ssh не установлен"
     cmd = [
-        "ssh", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30",
+        "ssh", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10",
+        "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
         "-o", "ExitOnForwardFailure=yes", "-R", f"80:127.0.0.1:{port}", "nokey@localhost.run",
     ]
     return _wait_process_url_and_verify("ssh", cmd, token, site_origin, log_dir / "ssh_lhr.log", startup_timeout=15.0, verify_attempts=6)
@@ -561,7 +562,29 @@ def print_status(config_dir: Path) -> int:
     return 0 if ok else 1
 
 
-def _print_banner(site_url: str, local_url: str, public_url: str | None, provider: str, token: str, health: dict[str, Any] | None, notes: list[str]) -> None:
+def render_qr_ascii(text: str) -> str | None:
+    if not text or not shutil.which("qrencode"):
+        return None
+    res = subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "1", text], capture_output=True, text=True, timeout=3.0)
+    return res.stdout.rstrip() if res.returncode == 0 and res.stdout.strip() else None
+
+
+def ensure_ssh_key(ssh_dir: Path | None = None) -> tuple[Path, bool]:
+    target_dir = ssh_dir or (Path.home() / ".ssh")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    if sys.platform != "win32":
+        os.chmod(target_dir, 0o700)
+    key_path = target_dir / "id_ed25519"
+    pub_path = target_dir / "id_ed25519.pub"
+    if pub_path.exists():
+        return pub_path, False
+    if not shutil.which("ssh-keygen"):
+        raise RuntimeError("Утилита ssh-keygen не найдена в PATH.")
+    subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(key_path), "-C", "pi-predictability-lab"], check=True, capture_output=True, text=True)
+    return pub_path, True
+
+
+def _print_banner(site_url: str, local_url: str, public_url: str | None, provider: str, token: str, health: dict[str, Any] | None, notes: list[str], show_qr: bool = True) -> None:
     gpu_label = (health or {}).get("gpu_name", "GPU/CPU")
     vram = (health or {}).get("vram_gb")
     vram_str = f" ({vram} GB VRAM)" if vram else ""
@@ -571,8 +594,10 @@ def _print_banner(site_url: str, local_url: str, public_url: str | None, provide
     print("=" * 68)
     print(f"  Локальный адрес:   {local_url}")
     print(f"  1-клик (этот ПК):  {local_link}")
+    qr_target = local_link
     if public_url:
         magic = build_magic_link(site_url, public_url, token)
+        qr_target = magic
         print(f"  Публичный туннель: {public_url}")
         print(f"  1-клик (другой ПК): {magic}")
     else:
@@ -582,6 +607,12 @@ def _print_banner(site_url: str, local_url: str, public_url: str | None, provide
         print("  Пропущенные провайдеры:")
         for n in notes:
             print(f"    - {n}")
+    if show_qr:
+        qr_art = render_qr_ascii(qr_target)
+        if qr_art:
+            print("-" * 68)
+            print("  QR для быстрого открытия ссылки на другом устройстве:")
+            print(qr_art)
     print("=" * 68)
     print("  Остановка: Ctrl+C | Статус в другом окне: ./connect_gpu.sh --status\n")
 
@@ -633,7 +664,7 @@ def run_bridge(args: argparse.Namespace) -> int:
             "gpu_name": (health or {}).get("gpu_name"), "reconnect_count": reconnects,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         })
-        _print_banner(site_url, local_url, public_url, active_provider, token, health, notes)
+        _print_banner(site_url, local_url, public_url, active_provider, token, health, notes, show_qr=(not args.no_qr and not args.daemon))
 
         if args.open and not args.daemon:
             webbrowser.open(magic if public_url else local_magic)
@@ -664,7 +695,7 @@ def run_bridge(args: argparse.Namespace) -> int:
                     "gpu_name": (health or {}).get("gpu_name"), "reconnect_count": reconnects,
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 })
-                _print_banner(site_url, local_url, public_url, active_provider, token, health, r_notes)
+                _print_banner(site_url, local_url, public_url, active_provider, token, health, r_notes, show_qr=(not args.no_qr and not args.daemon))
                 last_remote_probe = time.monotonic()
         return 0
     finally:
@@ -693,6 +724,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--subdomain", default="", help="Свой поддомен Tuna (только если доступен в вашей подписке)")
     p.add_argument("--site-url", default=DEFAULT_SITE_URL, help="URL сайта для генерации 1-клик Magic Link")
     p.add_argument("--open", action="store_true", help="Сразу открыть Magic Link в браузере")
+    p.add_argument("--no-qr", action="store_true", help="Не печатать QR-код в терминале")
+    p.add_argument("--setup-ssh-key", action="store_true", help="Проверить/создать ~/.ssh/id_ed25519 для стабильных доменов localhost.run")
     p.add_argument("--daemon", action="store_true", help="Тихий фоновый режим для служб автозапуска")
     p.add_argument("--install-autostart", action="store_true", help="Установить фоновый автозапуск моста при старте ОС")
     p.add_argument("--uninstall-autostart", action="store_true", help="Удалить автозапуск моста")
@@ -710,6 +743,13 @@ def main(argv: list[str] | None = None) -> int:
     config_dir = get_config_dir()
     if args.status:
         return print_status(config_dir)
+    if args.setup_ssh_key:
+        pub_path, created = ensure_ssh_key()
+        pub_key = pub_path.read_text(encoding="utf-8").strip()
+        print(f"SSH-ключ ({'создан' if created else 'уже есть'}): {pub_path}")
+        print(pub_key)
+        print("Для постоянного бесплатного домена добавьте этот публичный ключ в https://admin.localhost.run/")
+        return 0
     if args.uninstall_autostart:
         uninstall_autostart()
         return 0

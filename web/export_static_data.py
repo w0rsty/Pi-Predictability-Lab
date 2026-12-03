@@ -128,7 +128,7 @@ def build_lab_data() -> dict[str, Any]:
             "seed": int(config.get("seed", 42)),
             "mde_pp": 0.27,
             "se_pp": 0.095,
-            "cpu_tests_count": 17,
+            "cpu_tests_count": 42,
             "architectures": ["DigitMLP", "DigitCNN", "DigitGRU", "DigitTransformer"],
             "budget_params": "~250K",
         },
@@ -153,6 +153,11 @@ def build_lab_data() -> dict[str, Any]:
         },
         "exp4_scaling": {
             "metrics": _read_csv_records(exp4_dir / "metrics.csv"),
+            "cnn_norm_isolation": (
+                _read_csv_records(exp4_dir / "cnn_norm_isolation.csv")
+                if (exp4_dir / "cnn_norm_isolation.csv").exists()
+                else []
+            ),
             "memorization_curve": _read_csv_records(exp4_dir / "memorization_curve.csv"),
             "stat_audit": _read_json(exp4_dir / "stat_audit.json"),
         },

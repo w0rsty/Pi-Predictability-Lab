@@ -76,6 +76,7 @@ const ABLATION_DATASETS: Array<{
 
 const EMB_OPTIONS: Array<{ key: string; label: string }> = [
   { key: "e_cf", label: "e_cf (структура)" },
+  { key: "rational_1_999983", label: "1/999983 (сильные часы)" },
   { key: "champernowne", label: "Champernowne" },
   { key: "rational_1_97", label: "1/97" },
   { key: "true_pi", label: "true_pi (контроль)" },

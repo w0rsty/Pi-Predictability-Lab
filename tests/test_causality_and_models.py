@@ -163,6 +163,13 @@ def test_medium_parameter_counts_exact() -> None:
         m = build_model(arch=arch, radix=10, window_size=64, size_tier="medium")
         assert count_parameters(m) == count
 
+    cnn_ln = build_model(arch="cnn", radix=10, window_size=64, size_tier="medium", norm_type="layernorm")
+    assert count_parameters(cnn_ln) == expected["cnn"]
+    cnn_ln.eval()
+    x_ln = torch.randint(0, 10, (2, 64), dtype=torch.long)
+    out_ln = cnn_ln(x_ln)
+    assert out_ln.shape == (2, 10) and torch.isfinite(out_ln).all()
+
 
 def test_train_model_real_2_epoch_run_param_groups_and_no_restore(tmp_path) -> None:
     torch.manual_seed(42)

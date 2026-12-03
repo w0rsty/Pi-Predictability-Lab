@@ -188,6 +188,20 @@ export function ArenaView({ theme, isGpuConnected, onFetchLiveSession }: ArenaVi
     }
   }, [bank, mode, preferBrowserOnnx, preferLiveGpu, rounds.length, startSession]);
 
+  // Если пользователь подключил GPU на нетронутой статической партии, сразу переключаем её на Live GPU
+  useEffect(() => {
+    if (
+      isGpuConnected &&
+      preferLiveGpu &&
+      sourceLabel === "static" &&
+      phase === "playing" &&
+      records.length === 0 &&
+      !loadingSession
+    ) {
+      void startSession(mode, true, false);
+    }
+  }, [isGpuConnected, loadingSession, mode, phase, preferLiveGpu, records.length, sourceLabel, startSession]);
+
   const handleModeChange = (nextMode: ArenaModeId) => {
     setMode(nextMode);
     void startSession(nextMode, preferLiveGpu, preferBrowserOnnx);

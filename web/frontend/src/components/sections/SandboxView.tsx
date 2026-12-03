@@ -151,6 +151,8 @@ export function SandboxView({
       minUniqueK: res.minUniqueK,
     });
     setServerResult(null);
+    setOnnxResult(null);
+    setOnnxError(null);
     setStatusMsg(
       res.period && res.period > 0
         ? `Период найден: L = ${res.period}, уникальное окно k ≥ ${res.minUniqueK ?? "?"}`
@@ -181,6 +183,8 @@ export function SandboxView({
       setLabel(res.label || formula);
       setPeriodInfo(null);
       setServerResult(null);
+      setOnnxResult(null);
+      setOnnxError(null);
       setStatusMsg(
         `Сгенерировано ${res.length} цифр (${res.label}) через mpmath за ${res.elapsed_ms.toFixed(1)} ms`
       );
@@ -201,6 +205,8 @@ export function SandboxView({
     setLabel(injectBackdoor ? "PRNG + Backdoor" : "Mulberry32 шум");
     setPeriodInfo(null);
     setServerResult(null);
+    setOnnxResult(null);
+    setOnnxError(null);
     setStatusMsg(
       injectBackdoor
         ? `Синтезирован поток ${safeLen} цифр с ${trigCount} закладками (t-24, t-7)`
@@ -220,6 +226,8 @@ export function SandboxView({
     setLabel(`Пользовательский ввод (base-${parsed.radix})`);
     setPeriodInfo(null);
     setServerResult(null);
+    setOnnxResult(null);
+    setOnnxError(null);
     setStatusMsg(`Распознано ${parsed.digits.length} цифр в системе счисления base-${parsed.radix}`);
   };
 

@@ -155,6 +155,7 @@ export interface Exp4Row {
   epochs_ran: number | null;
   best_epoch: number | null;
   train_time_sec: number;
+  norm_type?: string;
 }
 
 export interface MemorizationPoint {
@@ -363,6 +364,7 @@ export interface LabData {
   };
   exp4_scaling: {
     metrics: Exp4Row[];
+    cnn_norm_isolation?: Exp4Row[];
     memorization_curve: MemorizationPoint[];
     stat_audit: Record<string, unknown>;
   };

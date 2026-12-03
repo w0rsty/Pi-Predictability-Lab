@@ -86,10 +86,21 @@ class DigitMLP(nn.Module):
         return self.net(flat)
 
 
-class DilatedConvBlock(nn.Module):
-    """Остаточный 1D-свёрточный блок: Conv1d(k=3, padding=dilation) + BatchNorm1d + GELU + skip-связь."""
+class _ChannelLayerNorm1d(nn.Module):
+    """Поканальный LayerNorm для (B, C, L) без дрейфа бегущих статистик батча."""
 
-    def __init__(self, channels: int, dilation: int, dropout: float = 0.1) -> None:
+    def __init__(self, channels: int) -> None:
+        super().__init__()
+        self.norm = nn.LayerNorm(channels)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.norm(x.transpose(1, 2)).transpose(1, 2).contiguous()
+
+
+class DilatedConvBlock(nn.Module):
+    """Остаточный 1D-свёрточный блок: Conv1d(k=3, padding=dilation) + Norm + GELU + skip-связь."""
+
+    def __init__(self, channels: int, dilation: int, dropout: float = 0.1, norm_type: str = "batchnorm") -> None:
         super().__init__()
         # padding=dilation остаётся строго внутри прошлого окна x[0..L-1] (целевой токен x[L] внутрь не попадает)
         self.conv = nn.Conv1d(
@@ -99,9 +110,12 @@ class DilatedConvBlock(nn.Module):
             padding=dilation,
             dilation=dilation,
         )
-        # Важно: единственная модель с BatchNorm1d (у MLP/Transformer LayerNorm); на нестационарном champernowne
-        # (1..6-значные числа в Train против чисто 6-значных в Test) бегущие статистики BN могут дрейфовать
-        self.norm = nn.BatchNorm1d(channels)
+        if norm_type == "batchnorm":
+            self.norm: nn.Module = nn.BatchNorm1d(channels)
+        elif norm_type == "layernorm":
+            self.norm = _ChannelLayerNorm1d(channels)
+        else:
+            raise ValueError(f"Неизвестный norm_type='{norm_type}'. Доступны: batchnorm, layernorm")
         self.act = nn.GELU()
         self.drop = nn.Dropout(dropout)
 
@@ -135,6 +149,7 @@ class DigitCNN(nn.Module):
         window_size: int,
         size_tier: str = "medium",
         dropout: float = 0.1,
+        norm_type: str = "batchnorm",
     ) -> None:
         super().__init__()
         if size_tier not in CAPACITY_BUDGETS:
@@ -143,6 +158,7 @@ class DigitCNN(nn.Module):
         self.radix = int(radix)
         self.window_size = int(window_size)
         self.size_tier = size_tier
+        self.norm_type = norm_type
 
         dilations = (1, 2, 8, 16)
         channels, head_hidden = _solve_cnn_dims(self.radix, len(dilations), CAPACITY_BUDGETS[size_tier])
@@ -151,7 +167,7 @@ class DigitCNN(nn.Module):
 
         self.embedding = nn.Embedding(self.radix, channels)
         self.blocks = nn.ModuleList(
-            [DilatedConvBlock(channels=channels, dilation=d, dropout=dropout) for d in dilations]
+            [DilatedConvBlock(channels=channels, dilation=d, dropout=dropout, norm_type=norm_type) for d in dilations]
         )
         self.head_norm = nn.LayerNorm(channels)
         self.head = nn.Sequential(
@@ -487,6 +503,7 @@ def build_model(
             window_size=window_size,
             size_tier=size_tier,
             dropout=float(kwargs.get("dropout", 0.1)),
+            norm_type=str(kwargs.get("norm_type", "batchnorm")),
         )
     if arch_norm == "gru":
         return DigitGRU(

@@ -326,13 +326,76 @@ def run_experiment_4(blocks: list[str], reuse_dir: Path | None = None, finalize:
     return summary_dir
 
 
+def run_cnn_norm_isolation(tiers: list[str] | None = None) -> Path:
+    """Контрольный прогон DigitCNN (LayerNorm vs BatchNorm1d) на champernowne для изоляции дрейфа BN."""
+    config = load_config(ROOT_DIR / "configs" / "config.yaml")
+    seed = int(config["seed"])
+    seed_everything(seed)
+    runs_root, split_cfg = ROOT_DIR / config["paths"]["runs_dir"], config["data"]["split"]
+    device = resolve_device(str(config["training"].get("device", "cuda")))
+    out_dir = create_run_dir(runs_root, "exp4_cnn_norm_isolation")
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    champ_art = get_or_create_dataset("champernowne", config=config)
+    champ_split = split_sequence_chronologically(champ_art.digits, None, float(split_cfg["train"]), float(split_cfg["val"]), float(split_cfg["test"]))
+    num_workers = int(config["training"].get("num_workers", 4))
+    rows: list[dict[str, Any]] = []
+
+    base_csv = ROOT_DIR / "results" / "06_exp4_scaling" / "metrics.csv"
+    base_bn = {}
+    if base_csv.exists():
+        for _, r in pd.read_csv(base_csv).iterrows():
+            if r["dataset"] == "champernowne" and r["model"] == "DigitCNN":
+                base_bn[str(r["size_tier"])] = r.to_dict()
+
+    for size_tier in tiers or ["light", "medium", "heavy"]:
+        seed_everything(seed)
+        bs = _pick_batch_size(size_tier, 64, arch="cnn")
+        loaders = create_dataloaders(split=champ_split, window_size=64, batch_size=bs, num_workers=num_workers, pin_memory=True, seed=seed)
+        verify_zero_leakage(champ_split, window_size=64, train_ds=loaders["train"].dataset, val_ds=loaders["val"].dataset, test_ds=loaders["test"].dataset)
+        model = build_model("cnn", radix=10, window_size=64, size_tier=size_tier, norm_type="layernorm")
+        res = train_model(
+            model, loaders, config, f"exp4_cnn_layernorm_champernowne_L64_{size_tier}",
+            10, epochs=12, learning_rate=float(config["training"]["learning_rate"]), weight_decay=1e-4,
+            scheduler_type="cosine", amp_dtype="bfloat16", early_stopping_patience=3, enable_early_stopping=True,
+        )
+        s, tm, hist = res["summary"], res["test_metrics"], res["history"]
+        sec_ep = round(float(np.mean([h["epoch_time_sec"] for h in hist])), 3) if hist else None
+        row = _build_metric_row(
+            "Norm_Isolation_Control", "champernowne", "H1", 10, 64, size_tier, "DigitCNN_LayerNorm",
+            int(s["param_count"]), float(tm["overall_acc"]), float(tm["cross_entropy"]), float(tm["perplexity"]),
+            float(tm["pred_entropy"]), int(tm["num_eval_samples"]), sec_ep, None, int(s["epochs_ran"]),
+            int(s["best_epoch"]), float(s["total_train_time_sec"]), str(s["run_dir"]),
+        )
+        row["norm_type"] = "layernorm"
+        rows.append(row)
+        if size_tier in base_bn:
+            bn = dict(base_bn[size_tier])
+            bn["block"] = "Norm_Isolation_Ref"
+            bn["model"] = "DigitCNN_BatchNorm1d"
+            bn["norm_type"] = "batchnorm"
+            rows.append(bn)
+        del model, loaders
+        free_gpu()
+
+    df = pd.DataFrame(rows)
+    df.to_csv(out_dir / "cnn_norm_isolation.csv", index=False)
+    print(f"\nИзоляция нормализации DigitCNN завершена -> {out_dir / 'cnn_norm_isolation.csv'}")
+    print(df[["size_tier", "norm_type", "params_count", "test_acc", "bits_per_symbol", "best_epoch", "epochs_ran"]].to_string(index=False))
+    return out_dir
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Эксперимент 4: Масштабирование, 1/97 и стресс-тест")
     parser.add_argument("--blocks", type=str, default="A,B,C,D", help="Какие блоки запускать: A,B,C,D")
     parser.add_argument("--reuse-dir", type=str, default=None, help="Папка runs/exp4_scaling_* для продолжения")
     parser.add_argument("--no-finalize", action="store_true", help="Не запускать финальный аудит и графики")
     parser.add_argument("--mem-epochs", type=int, default=200, help="Число эпох стресс-теста Блока D")
+    parser.add_argument("--cnn-norm-control", action="store_true", help="Запустить только изоляцию DigitCNN (LayerNorm vs BatchNorm1d) на champernowne")
     args = parser.parse_args()
+    if args.cnn_norm_control:
+        run_cnn_norm_isolation()
+        return
     run_experiment_4(blocks=[b.strip().upper() for b in args.blocks.split(",") if b.strip()], reuse_dir=Path(args.reuse_dir) if args.reuse_dir else None, finalize=not args.no_finalize, mem_epochs=args.mem_epochs)
 
 

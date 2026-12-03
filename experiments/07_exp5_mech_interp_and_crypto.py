@@ -667,6 +667,17 @@ def _oracle_row(ds_name: str, radix: int, model_name: str, params_count: int | N
     }
 
 
+def _coord_control_digits(ds_name: str, n_total: int) -> np.ndarray:
+    idx = np.arange(n_total, dtype=np.int64)
+    if ds_name == "coord_ctrl_hex":
+        # Детерминированная многобитовая XOR-функция от 12 бит координаты n (равномерный алфавит 0..15)
+        return ((idx ^ (idx >> 4) ^ (idx >> 8)) & 15).astype(np.uint8)
+    if ds_name == "coord_ctrl_mod10":
+        # Модульная арифметика n mod 10 зависит от всех 20 бит числа n (равномерный алфавит 0..9)
+        return (idx % 10).astype(np.uint8)
+    raise ValueError(f"Неизвестный контрольный датасет: {ds_name}")
+
+
 def run_module3_bbp_oracle(config: dict[str, Any], device: torch.device, reuse_checkpoints: bool = False) -> dict[str, Any]:
     split_cfg = config["data"]["split"]
     num_bits = 20
@@ -674,16 +685,27 @@ def run_module3_bbp_oracle(config: dict[str, Any], device: torch.device, reuse_c
     seed = int(config.get("seed", 42))
     rows, mc_results = [], {}
 
-    for ds_name, radix in (("pi_base16", 16), ("true_pi", 10)):
-        art = get_or_create_dataset(ds_name, config=config)
-        n_total = len(art.digits)
+    bbp_specs = (
+        ("pi_base16", 16, False),
+        ("true_pi", 10, False),
+        ("coord_ctrl_hex", 16, True),
+        ("coord_ctrl_mod10", 10, True),
+    )
+    for ds_name, radix, is_ctrl in bbp_specs:
+        if is_ctrl:
+            n_total = int(config["data"]["default_length"])
+            digits = _coord_control_digits(ds_name, n_total)
+        else:
+            art = get_or_create_dataset(ds_name, config=config)
+            digits = art.digits
+            n_total = len(digits)
         tr_end = int(n_total * float(split_cfg["train"]))
         val_end = tr_end + int(n_total * float(split_cfg["val"]))
         idx_all = np.arange(n_total, dtype=np.int64)
         worker_init = seed_worker if num_workers > 0 else None
         loaders = {
             k: DataLoader(
-                BinaryCoordinateDataset(idx_all[sl], art.digits[sl], num_bits=num_bits),
+                BinaryCoordinateDataset(idx_all[sl], digits[sl], num_bits=num_bits),
                 batch_size=1024,
                 shuffle=(k == "train"),
                 num_workers=num_workers,
@@ -695,7 +717,7 @@ def run_module3_bbp_oracle(config: dict[str, Any], device: torch.device, reuse_c
             )
             for k, sl in (("train", slice(0, tr_end)), ("val", slice(tr_end, val_end)), ("test", slice(val_end, None)))
         }
-        uni_corr = art.digits[val_end:] == 0
+        uni_corr = digits[val_end:] == 0
         n_test = len(uni_corr)
         rows.append(_oracle_row(ds_name, radix, "Uniform", None, compute_bitrate_metrics(math.log(radix), radix, int(np.sum(uni_corr)), n_test), math.log(radix), n_test, "theoretical_uniform", overall_correct=int(np.sum(uni_corr))))
 

@@ -9,3 +9,9 @@ Module3_BBP_Oracle,pi_base16,16,DigitTransformer,250656.0,0.06198,6198,0.060502,
 Module3_BBP_Oracle,true_pi,10,Uniform,,0.09964,9964,0.097799,0.101512,,,,,2.302585,,3.321928,3.321928,-0.3795,-0.3795,0.704336,,,,100000,0,,theoretical_uniform
 Module3_BBP_Oracle,true_pi,10,DigitMLP,248138.0,0.09996,9996,0.098116,0.101834,,,,,2.302745,,3.322158,3.321928,-0.0422,-0.0422,0.966368,,,,100000,0,,/home/dima/Pi_Project/runs/exp5_bbp_mlp_true_pi_2026-11-26_22-27-23
 Module3_BBP_Oracle,true_pi,10,DigitTransformer,250080.0,0.09848,9848,0.096649,0.100342,,,,,2.303097,,3.322667,3.321928,-1.6022,-1.6022,0.109107,,,,100000,0,,/home/dima/Pi_Project/runs/exp5_bbp_transformer_true_pi_2026-11-26_22-28-01
+Module3_BBP_Oracle,coord_ctrl_hex,16,Uniform,,0.0625,6250,0.061016,0.064017,,,,,2.772589,,4.0,4.0,0.0,0.0,1.0,,,,100000,0,,theoretical_uniform
+Module3_BBP_Oracle,coord_ctrl_hex,16,DigitMLP,249584.0,1.0,100000,0.999962,1.0,,,,,7.1e-05,,0.000102,4.0,1224.7449,1224.7449,0.0,,,,100000,0,,/home/dima/Pi_Project/runs/exp5_bbp_mlp_coord_ctrl_hex_2026-12-03_00-54-41
+Module3_BBP_Oracle,coord_ctrl_hex,16,DigitTransformer,250656.0,0.25003,25003,0.247356,0.252723,,,,,1.386958,,2.000958,4.0,244.9882,244.9882,0.0,,,,100000,0,,/home/dima/Pi_Project/runs/exp5_bbp_transformer_coord_ctrl_hex_2026-12-03_00-54-57
+Module3_BBP_Oracle,coord_ctrl_mod10,10,Uniform,,0.1,10000,0.098156,0.101875,,,,,2.302585,,3.321928,3.321928,0.0,0.0,1.0,,,,100000,0,,theoretical_uniform
+Module3_BBP_Oracle,coord_ctrl_mod10,10,DigitMLP,248138.0,0.2,20000,0.197532,0.202491,,,,,1.609532,,2.322064,3.321928,105.4093,105.4093,0.0,,,,100000,0,,/home/dima/Pi_Project/runs/exp5_bbp_mlp_coord_ctrl_mod10_2026-12-03_00-57-39
+Module3_BBP_Oracle,coord_ctrl_mod10,10,DigitTransformer,250080.0,0.2,20000,0.197532,0.202491,,,,,1.609915,,2.322616,3.321928,105.4093,105.4093,0.0,,,,100000,0,,/home/dima/Pi_Project/runs/exp5_bbp_transformer_coord_ctrl_mod10_2026-12-03_00-58-09

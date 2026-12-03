@@ -392,6 +392,58 @@ export function AtlasView({ data, theme }: AtlasViewProps) {
               }}
             />
           </section>
+
+          {data.exp4_scaling.cnn_norm_isolation &&
+            data.exp4_scaling.cnn_norm_isolation.length > 0 && (
+              <section className="space-y-4 border-t border-[var(--rule)] pt-8">
+                <div className="max-w-3xl">
+                  <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
+                    Контроль дрейфа BatchNorm1d на champernowne: замена на LayerNorm
+                  </h2>
+                  <p className="mt-1.5 text-sm text-[var(--ink-2)]">
+                    При одинаковом числе весов (`50K / 250K / 1.5M`) `DigitCNN` с `BatchNorm1d`
+                    проседает (`99.52% → 98.95%`), а поканальный `LayerNorm` монотонно улучшается
+                    (`99.38% → 99.73% → 99.85%`, битрейт на `heavy` падает в 7.3× с `0.0798` до
+                    `0.0109` бит).
+                  </p>
+                </div>
+                <PlotlyChart
+                  theme={theme}
+                  height={290}
+                  data={[
+                    {
+                      x: data.exp4_scaling.cnn_norm_isolation
+                        .filter((r) => r.norm_type === "batchnorm")
+                        .map((r) => r.size_tier),
+                      y: data.exp4_scaling.cnn_norm_isolation
+                        .filter((r) => r.norm_type === "batchnorm")
+                        .map((r) => r.bits_per_symbol),
+                      type: "bar",
+                      name: "DigitCNN (BatchNorm1d)",
+                      marker: { color: c.h0 },
+                    },
+                    {
+                      x: data.exp4_scaling.cnn_norm_isolation
+                        .filter((r) => r.norm_type === "layernorm")
+                        .map((r) => r.size_tier),
+                      y: data.exp4_scaling.cnn_norm_isolation
+                        .filter((r) => r.norm_type === "layernorm")
+                        .map((r) => r.bits_per_symbol),
+                      type: "bar",
+                      name: "DigitCNN (LayerNorm)",
+                      marker: { color: c.h1 },
+                    },
+                  ]}
+                  layout={{
+                    barmode: "group",
+                    margin: { l: 54, r: 24, t: 24, b: 48 },
+                    xaxis: { title: { text: "Бюджет параметров" } },
+                    yaxis: { title: { text: "Бит / символ (меньше — лучше)" } },
+                    legend: { orientation: "h", y: 1.15 },
+                  }}
+                />
+              </section>
+            )}
         </div>
       )}
 

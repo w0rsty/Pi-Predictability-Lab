@@ -10,7 +10,7 @@ fi
 case "$MODE" in
   --quick)
     echo "[quick] 1/3 Синтаксическая проверка исходников..."
-    "$PYTHON_BIN" -m py_compile src/*.py src/viz/*.py experiments/*.py tests/*.py
+    "$PYTHON_BIN" -m py_compile src/*.py src/viz/*.py experiments/*.py web/*.py web/services/*.py tests/*.py
     echo "[quick] 2/3 Прогон автотестов..."
     "$PYTHON_BIN" -m pytest -v
     echo "[quick] 3/3 Двусторонний smoke-тест (H1: 1/97 vs H0: равномерный шум)..."

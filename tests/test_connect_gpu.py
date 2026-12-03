@@ -7,11 +7,13 @@ import pytest
 from web.connect_gpu import (
     TunnelSession,
     build_magic_link,
+    ensure_ssh_key,
     extract_tunnel_url,
     load_env_file,
     open_best_tunnel,
     probe_http_health,
     render_macos_plist,
+    render_qr_ascii,
     render_systemd_unit,
     render_windows_startup_bat,
     resolve_token,
@@ -160,3 +162,19 @@ def test_probe_http_health_rejects_html_interstitial(monkeypatch: pytest.MonkeyP
     ok2, _, err2 = probe_http_health("https://fake.2na.am", token="pi-123")
     assert ok2 is False
     assert "HTML" in err2 or "вместо JSON" in err2
+
+
+def test_qr_and_ssh_key_helpers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ssh_dir = tmp_path / ".ssh"
+    pub_path, created = ensure_ssh_key(ssh_dir=ssh_dir)
+    assert created is True and pub_path.exists()
+    pub_text = pub_path.read_text(encoding="utf-8")
+    assert pub_text.startswith("ssh-ed25519 ")
+
+    # Повторный вызов не перезаписывает существующий ключ
+    pub_path_2, created_2 = ensure_ssh_key(ssh_dir=ssh_dir)
+    assert created_2 is False and pub_path_2 == pub_path
+    assert pub_path_2.read_text(encoding="utf-8") == pub_text
+
+    monkeypatch.setattr("shutil.which", lambda _cmd: None)
+    assert render_qr_ascii("https://w0rsty.github.io/Pi-Predictability-Lab/") is None
