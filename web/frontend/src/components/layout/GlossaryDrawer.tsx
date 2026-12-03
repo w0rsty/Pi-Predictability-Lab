@@ -254,6 +254,14 @@ export function GlossaryDrawer({ open, onClose, onJumpToLab }: GlossaryDrawerPro
     });
   }, [query, category]);
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: GLOSSARY_ENTRIES.length };
+    for (const item of GLOSSARY_ENTRIES) {
+      counts[item.category] = (counts[item.category] ?? 0) + 1;
+    }
+    return counts;
+  }, []);
+
   if (!open) return null;
 
   return (
@@ -262,7 +270,7 @@ export function GlossaryDrawer({ open, onClose, onJumpToLab }: GlossaryDrawerPro
         role="dialog"
         aria-modal="true"
         aria-label="Словарь терминов и формул"
-        className="flex h-full w-full max-w-[600px] flex-col border-l border-[var(--rule-strong)] bg-[var(--bg)] shadow-2xl"
+        className="flex h-full w-full max-w-[740px] flex-col border-l border-[var(--rule-strong)] bg-[var(--bg)] shadow-2xl"
       >
         {/* Шапка */}
         <div className="border-b border-[var(--rule)] p-5 pb-4">
@@ -343,7 +351,7 @@ export function GlossaryDrawer({ open, onClose, onJumpToLab }: GlossaryDrawerPro
                     : "border-[var(--rule)] text-[var(--ink-2)] hover:text-[var(--ink)]"
                 }`}
               >
-                {cat.label}
+                {cat.label} ({categoryCounts[cat.id] ?? 0})
               </button>
             ))}
           </div>

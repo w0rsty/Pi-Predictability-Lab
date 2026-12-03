@@ -1,5 +1,14 @@
-import { useEffect, useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Compass, Minimize2, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Maximize2,
+  Minimize2,
+  Sparkles,
+  X,
+} from "lucide-react";
 import type { TabId } from "../../types/lab";
 
 interface GuidedTourWidgetProps {
@@ -25,85 +34,109 @@ const TOUR_STEPS: TourStep[] = [
     id: "problem-setup",
     tab: "overview",
     scrollY: 0,
-    kicker: "Акт 1/7 · Постановка задачи",
+    kicker: "Акт 1/9 · Постановка задачи",
     title: "Можно ли предсказать следующую цифру числа π?",
     claim:
-      "Гипотеза нормальности утверждает, что для случайного наблюдателя цифры π ведут себя как равновероятный жребий (точность 10.0%, энтропия 3.3219 бит). Мы проверяем, способна ли нейросеть найти скрытые закономерности поверх 1,000,000 знаков без утечки данных (строгий сплит 0–80–90–100%).",
+      "Гипотеза нормальности утверждает, что цифры π ведут себя как идеальный жребий: точность 10.0%, кросс-энтропия ln(10) ≈ 2.3026 нат (3.3219 бит/цифру). Чтобы не было утечки между пересекающимися окнами, данные длиной 1,000,000 знаков делятся строго хронологически: 0–80% Train, 80–90% Val, 90–100% Test.",
     tryNow:
-      "Осмотрите 4 главных вывода вверху и пролистайте к разделу «Пределы стенда»: мы честно фиксируем MDE ≈ 0.27 п.п.",
-    metricBadge: "H₀ предел: 10.0% | 3.3219 бит | 1M знаков",
+      "Обратите внимание на 4 карточки главных результатов вверху страницы и раздел «Пределы стенда»: порог обнаружения MDE составляет ≈ 0.27 п.п. при SE ≈ 0.095 п.п.",
+    metricBadge: "H₀: 10.0% | 3.3219 бит | 0–80–90–100% сплит",
   },
   {
-    id: "sanity-and-synth",
+    id: "falsifiability-controls",
     tab: "overview",
     scrollY: 540,
-    kicker: "Акт 2/7 · Фальсифицируемость (H₀ vs H₁)",
-    title: "Почему 10% на π — это научный факт, а не баг кода",
+    kicker: "Акт 2/9 · Фальсифицируемость и BBP-контроль",
+    title: "10% на π — не баг обучения: те же сети берут 100% на контролях",
     claim:
-      "Чтобы доказать исправность пайплайна, мы вшиваем в π синтетические правила (Hacked π) и проверяем позитивные BBP-контроли. Те же самые модели берут 100.0% на битовых правилах coord_ctrl_hex и 99.996% на цепной дроби e_cf.",
+      "Для проверки пайплайна мы используем три уровня «сломанного π» (Hacked π) и позитивные BBP-контроли. На одном только 20-битном индексе n нейросети вслепую не угадывают цифры π в Base-16 (6.26% / 6.20%), но те же архитектуры берут 100.0% на битовом правиле coord_ctrl_hex и 20.0% (бит чётности) на coord_ctrl_mod10.",
     tryNow:
-      "Нажмите «True π» и «Backdoor V2» в интерактивном синтезаторе: услышите контраст между шумом и скрытыми аккордами правила.",
-    metricBadge: "true_pi: 9.99% | coord_ctrl_hex: 100.0%",
+      "Включите «True π» и «Backdoor V2» в интерактивном синтезаторе чуть ниже: услышите, как равномерный шум сменяется повторяющимися аккордами закладки.",
+    metricBadge: "true_pi: 9.99% | coord_ctrl_hex MLP: 100.0%",
   },
   {
-    id: "atlas-battle",
+    id: "atlas-constants",
     tab: "atlas",
     scrollY: 160,
-    kicker: "Акт 3/7 · Битва констант, систем счисления и масштаба",
+    kicker: "Акт 3/9 · Битва 9 последовательностей (Exp 2)",
     title: "Алгоритмические ряды сдаются, иррациональные константы — нет",
     claim:
-      "В Атласе собраны 9 последовательностей (Exp 2), три системы счисления Base-2/10/16 (Exp 3) и масштабирование 50K→1.54M (Exp 4). На 10K знаков π за 200 эпох сеть вызубрила Train (99.3%), но на Test провалилась в 10.7% (27.4 бит/символ).",
+      "Мы сравнили PPM-C (order=8), LightGBM и 4 нейроархитектуры (MLP, 1D-CNN, GRU, Transformer на ~250K параметров) на 9 рядах. На десятичных π, e, √2, MT19937 и csprng точность остаётся 9.74–10.16%; на цепной дроби π нейросети не бьют Markov_k1 (69.32%). Зато алгоритмические e_cf, Champernowne и 1/999983 ломаются до 99.97–99.998%.",
     tryNow:
-      "Переключите вкладку на «Exp 4 (Масштаб)», посмотрите кривую переобучения и изоляцию LayerNorm для DigitCNN (ошибка упала в 7.3×).",
-    metricBadge: "e_cf: 0.00024 бит | CNN LayerNorm heavy: 99.85%",
+      "Посмотрите в Атласе тепловую карту битрейтов по 9 датасетам (вкладка Exp 2): чёткая стена между шумом (3.32 бит) и закономерностями (0.00024 бит).",
+    metricBadge: "e_cf TF: 99.996% | 1/999983 GRU: 99.974%",
+  },
+  {
+    id: "atlas-bases-scaling",
+    tab: "atlas",
+    scrollY: 460,
+    kicker: "Акт 4/9 · Базы, масштаб и LayerNorm (Exp 3–4)",
+    title: "Рост окна (32→128), 1.54M весов, запоминание и разбор CNN",
+    claim:
+      "Смена основания (Base-2/10/16) ничего не меняет на π (нормированный битрейт 1.0000). В 200-эпошном тесте запоминания на 10K знаках π модель 1.54M вызубрила Train до 99.27%, но на Test провалилась до 10.68% (27.4 бит/символ). А замена BatchNorm1d на LayerNorm в DigitCNN убрала дрейф статистик на Champernowne и снизила ошибку в 7.3×.",
+    tryNow:
+      "Переключите вкладку Атласа на «Exp 3» и «Exp 4 (Масштаб)» — сравните кривую переобучения и столбцы BatchNorm1d vs LayerNorm.",
+    metricBadge: "Mem 10K: Train 99.3% vs Test 10.7% | CNN LN: 99.85%",
   },
   {
     id: "mech-interp-ablation",
     tab: "mech-interp",
     scrollY: 120,
-    kicker: "Акт 4/7 · Причинная абляция и осциллограф",
-    title: "Вскрываем конкретные головы внимания внутри «чёрного ящика»",
+    kicker: "Акт 5/9 · Каузальная абляция 3×4 и крипто-осциллограф",
+    title: "Выключаем конкретные головы внимания и видим поломку схемы",
     claim:
-      "Голова L0·H1 в задаче Backdoor собирает внимание на лагах t−24 и t−7: её отключение роняет Targeted-точность на −13.11 п.п. (p_holm < 10⁻¹⁶⁰). Внутри e_cf эмбеддинги цифр в 2D PCA встают в арифметические часы.",
+      "Простая визуализация внимания недостаточна — мы применяем по-головую нулевую абляцию с поправкой Холма — Бонферрони (120 тестов отсеяли все ложные пики на true_pi). На биективной закладке Backdoor голова L0·H1 собирает 69.4% внимания на t−24 и 30.6% на t−7; её отключение обрушивает Targeted-точность на −13.11 п.п.",
     tryNow:
-      "Кликните по клетке L0·H2 на пульте 3×4 для e_cf или понажимайте «Следующий триггер» на тёмном крипто-осциллографе.",
-    metricBadge: "L0·H1 Backdoor: −13.11 п.п. | p < 10⁻¹⁶⁰",
+      "На пульте 3×4 для Backdoor или e_cf поотключайте головы L0·H1 / L0·H2, а на тёмном осциллографе пролистайте реальные срабатывания триггеров.",
+    metricBadge: "L0·H1 Backdoor: −13.11 п.п. | p_holm = 1.33e−161",
   },
   {
     id: "mech-interp-xray",
     tab: "mech-interp",
     scrollY: 1650,
-    kicker: "Акт 5/7 · Послойный X-Ray и 3D-орбиты",
-    title: "От Embed к Layer 3: как рождается предсказание",
+    kicker: "Акт 6/9 · Послойный X-Ray, матрица Q×K и 3D-орбиты",
+    title: "Как ответ формируется от Embed к Layer 3 в пространстве PCA 3D",
     claim:
-      "Logit Lens показывает, как перенос разряда в Champernowne снимает неопределённость от Layer 1 (1.39 бит) к Layer 3 (0.00 бит). Матрица Q×K рисует диагональ периода t−96 на 1/97, а 3D PCA траектория показывает орбиты против хаоса «До обучения».",
+      "Logit Lens показывает рождение ответа по слоям (на переносе 99→100 в Champernowne энтропия падает с 1.39 до 0.00 бит). Grad Saliency и матрица внимания Q×K чётко подсвечивают лаги t−24, t−7 на закладке и диагональ t−96 на 1/97, а на true_pi честно остаются плоскими. В 3D PCA видны замкнутые орбиты против облака «До обучения».",
     tryNow:
-      "Выберите «1/97 (период 96)», включите «Матрица Q×K», затем переключите «Обученная / До обучения» и нажмите «Проиграть орбиту».",
+      "Выберите «1/97 (период 96)», включите вид «Матрица Q×K», переключите «Обученная / До обучения» и нажмите «Проиграть орбиту».",
     metricBadge: "PCA 3D Backdoor: 97.2% | 1/97: 70.1%",
   },
   {
     id: "sandbox-audit",
     tab: "sandbox",
     scrollY: 120,
-    kicker: "Акт 6/7 · Порог сигнал / шум и ONNX в браузере",
-    title: "Классическая статистика слепа к биективной закладке, нейросеть — нет",
+    kicker: "Акт 7/9 · Криптоаудитор и порог сигнал / шум",
+    title: "Классический χ² не видит биективную закладку, а Transformer видит",
     claim:
-      "Биективная закладка на t−24 и t−7 сохраняет идеальное равномерное распределение (χ² p = 0.96) и нулевую автокорреляцию, но вскрывается весами Transformer прямо в браузере через WASM ONNX или на вашем GPU.",
+      "Обычные тесты частот (χ² p = 0.96) и автокорреляция слепы к модульной формуле по лагам t−24 и t−7, зато обученный Трансформер вскрывает её даже в автономном режиме Browser ONNX (WASM SIMD). Ползунок вероятности p ∈ [5%, 100%] позволяет проверить порог, при котором закладка становится заметна.",
     tryNow:
-      "Откройте «Пресеты / Backdoor», подвигайте ползунок «Порог сигнал / шум p» (5%→100%) и запустите Browser ONNX-аудит.",
-    metricBadge: "χ² p = 0.96 (молчит) vs TF Targeted: 100%",
+      "На вкладке «Пресеты / Backdoor» подвигайте ползунок «Порог сигнал / шум p» (25%→100%) и запустите «Browser ONNX-аудит».",
+    metricBadge: "χ² p = 0.96 (слеп) vs TF Targeted: 100%",
   },
   {
-    id: "arena-dream-summary",
+    id: "dream-lab",
+    tab: "sandbox",
+    scrollY: 420,
+    kicker: "Акт 8/9 · Dream Lab и двойной 2D Random Walk",
+    title: "Что снится нейросети, когда её отпускают генерировать самой",
+    claim:
+      "В автономной генерации (с температурой τ) на true_pi при жадном выборе сеть коллапсирует в повторяющиеся циклы, а в 2D Random Walk (θ = 36°·d) на 1/97 и e_cf рисует замкнутые геометрические структуры, в отличие от диффузного блуждания √N на случайных рядах.",
+    tryNow:
+      "Откройте вкладку «Сны (Dream Lab)» в Песочнице, выберите модель e_cf или true_pi и сравните смещение R для реального ряда и сна.",
+    metricBadge: "2D Random Walk: смещение R vs масштаб √N",
+  },
+  {
+    id: "arena-conclusion",
     tab: "arena",
     scrollY: 0,
-    kicker: "Акт 7/7 · Дуэль с человеком и итог исследования",
-    title: "Проверьте свою интуицию против Трансформера, GRU и PPM-C",
+    kicker: "Акт 9/9 · Дуэль с человеком и главный вывод",
+    title: "Человек против Трансформера, GRU и PPM-C + научный итог",
     claim:
-      "На Арене можно угадывать следующую цифру плечом к плечу с тремя алгоритмами, а в Dream Lab (Песочница → Сны) — наблюдать 2D Random Walk: спирали на 1/97 против броуновского блуждания на π. Главный вывод: нейросети — мощный криптоанализатор, но π держит нулевую гипотезу.",
+      "На Арене можно самому угадывать следующую цифру рядом с тремя моделями. Главный вывод всей работы: глубокое обучение успешно выступает как универсальный криптоанализатор алгоритмических правил и скрытых закладок, но на миллионах цифр π подтверждает нулевую гипотезу нормальности в пределах чувствительности 0.27 п.п.",
     tryNow:
-      "Сыграйте пару раундов на true_pi и csprng_backdoor или откройте Словарь терминов (кнопка выше) с мини-калькуляторами.",
-    metricBadge: "Итог: π устойчиво к ML (≤ MDE 0.27 п.п.)",
+      "Сыграйте пару раундов на true_pi и csprng_backdoor, а при необходимости откройте Словарь терминов (48 понятий с калькуляторами).",
+    metricBadge: "Итог: π устойчиво к ML (|Z| ≤ 2.84σ, MDE 0.27 п.п.)",
   },
 ];
 
@@ -115,6 +148,20 @@ export function GuidedTourWidget({
 }: GuidedTourWidgetProps) {
   const [stepIdx, setStepIdx] = useState(0);
   const [minimized, setMinimized] = useState(false);
+
+  // Удобный крупный размер по умолчанию + ручное растягивание за левый/верхний край
+  const [size, setSize] = useState<{ width: number; height: number | null }>({
+    width: 560,
+    height: null,
+  });
+  const resizeRef = useRef<{
+    startX: number;
+    startY: number;
+    startW: number;
+    startH: number;
+    mode: "left" | "top" | "corner";
+  } | null>(null);
+  const asideRef = useRef<HTMLElement | null>(null);
 
   const step = TOUR_STEPS[stepIdx] ?? TOUR_STEPS[0];
 
@@ -148,11 +195,55 @@ export function GuidedTourWidget({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, stepIdx]);
 
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const drag = resizeRef.current;
+      if (!drag) return;
+      const dx = drag.startX - e.clientX;
+      const dy = drag.startY - e.clientY;
+      const maxW = Math.max(380, window.innerWidth - 32);
+      const maxH = Math.max(300, window.innerHeight - 32);
+
+      setSize((prev) => ({
+        width:
+          drag.mode === "left" || drag.mode === "corner"
+            ? Math.max(360, Math.min(maxW, drag.startW + dx))
+            : prev.width,
+        height:
+          drag.mode === "top" || drag.mode === "corner"
+            ? Math.max(290, Math.min(maxH, drag.startH + dy))
+            : prev.height,
+      }));
+    };
+    const onPointerUp = () => {
+      resizeRef.current = null;
+    };
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, []);
+
+  const beginResize = (mode: "left" | "top" | "corner") => (e: React.PointerEvent) => {
+    e.preventDefault();
+    const rect = asideRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    resizeRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startW: rect.width,
+      startH: rect.height,
+      mode,
+    };
+  };
+
   if (!open) return null;
 
   if (minimized) {
     return (
-      <div className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-full border border-[var(--sig-h1)] bg-[var(--bg)]/95 px-3.5 py-2 shadow-lg backdrop-blur-md">
+      <div className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-full border border-[var(--sig-h1)] bg-[var(--bg)]/95 px-4 py-2 shadow-lg backdrop-blur-md">
         <Compass className="h-4 w-4 text-[var(--sig-h1)]" />
         <button
           type="button"
@@ -175,32 +266,95 @@ export function GuidedTourWidget({
 
   return (
     <aside
+      ref={asideRef}
       aria-label="Экскурсия по лаборатории"
-      className="fixed right-4 bottom-4 z-50 w-[min(420px,calc(100vw-2rem))] rounded-[6px] border border-[var(--rule-strong)] bg-[var(--bg)]/96 p-4 shadow-2xl backdrop-blur-md"
+      style={{
+        width: `min(${size.width}px, calc(100vw - 2rem))`,
+        height: size.height ? `min(${size.height}px, calc(100vh - 2rem))` : undefined,
+        maxHeight: "calc(100vh - 2rem)",
+      }}
+      className="fixed right-4 bottom-4 z-50 flex flex-col rounded-[6px] border border-[var(--rule-strong)] bg-[var(--bg)]/96 p-5 shadow-2xl backdrop-blur-md"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--rule)] pb-2.5">
+      {/* Невидимые ручки для свободного растягивания окна мышкой/пальцем */}
+      <div
+        onPointerDown={beginResize("corner")}
+        title="Потяните за угол, чтобы изменить размер"
+        className="absolute top-0 left-0 h-4 w-4 cursor-nwse-resize"
+      >
+        <span className="absolute top-1.5 left-1.5 h-2 w-2 border-t-2 border-l-2 border-[var(--sig-h1)]/70" />
+      </div>
+      <div
+        onPointerDown={beginResize("left")}
+        title="Потяните, чтобы расширить панель"
+        className="absolute top-4 bottom-4 left-0 w-1.5 cursor-ew-resize"
+      />
+      <div
+        onPointerDown={beginResize("top")}
+        title="Потяните, чтобы увеличить высоту"
+        className="absolute top-0 right-4 left-4 h-1.5 cursor-ns-resize"
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--rule)] pb-3">
         <div className="flex items-center gap-2">
           <Compass className="h-4 w-4 text-[var(--sig-h1)]" />
-          <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--sig-h1)]">
+          <span className="font-mono text-xs uppercase tracking-wider text-[var(--sig-h1)]">
             {step.kicker}
           </span>
         </div>
-        <div className="flex items-center gap-1">
+
+        <div className="flex items-center gap-1.5">
+          <div className="hidden items-center rounded-[3px] border border-[var(--rule)] p-0.5 font-mono text-[10px] sm:flex">
+            {[
+              { label: "M", w: 460 },
+              { label: "L", w: 580 },
+              { label: "XL", w: 760 },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => setSize({ width: preset.w, height: null })}
+                title={`Размер окна ${preset.w}px`}
+                className={`rounded-[2px] px-1.5 py-0.5 ${
+                  Math.abs(size.width - preset.w) < 30
+                    ? "bg-[var(--ink)] text-[var(--bg)]"
+                    : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              setSize((prev) =>
+                prev.width >= 720
+                  ? { width: 560, height: null }
+                  : { width: 760, height: 480 }
+              )
+            }
+            title="Развернуть шире / стандартно"
+            className="rounded-[3px] p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-alt)] hover:text-[var(--ink)]"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+
           {onOpenGlossary && (
             <button
               type="button"
               onClick={onOpenGlossary}
-              title="Открыть словарь терминов"
-              className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--rule)] px-1.5 py-0.5 font-sans text-[10px] text-[var(--ink-2)] hover:border-[var(--sig-h1)] hover:text-[var(--ink)]"
+              title="Открыть словарь терминов (48 понятий)"
+              className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--rule)] px-2 py-0.5 font-sans text-[11px] text-[var(--ink-2)] hover:border-[var(--sig-h1)] hover:text-[var(--ink)]"
             >
-              <BookOpen className="h-3 w-3 text-[var(--sig-h1)]" />
+              <BookOpen className="h-3.5 w-3.5 text-[var(--sig-h1)]" />
               <span>Словарь</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => setMinimized(true)}
-            title="Свернуть панель"
+            title="Свернуть в значок"
             className="rounded-[3px] p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-alt)] hover:text-[var(--ink)]"
           >
             <Minimize2 className="h-3.5 w-3.5" />
@@ -216,29 +370,31 @@ export function GuidedTourWidget({
         </div>
       </div>
 
-      <div className="mt-3 space-y-2.5">
-        <h3 className="font-serif text-[16px] leading-snug font-medium text-[var(--ink)]">
+      <div className="mt-3.5 flex-1 space-y-3 overflow-y-auto pr-1">
+        <h3 className="font-serif text-[18px] leading-snug font-medium text-[var(--ink)] sm:text-[20px]">
           {step.title}
         </h3>
-        <p className="font-sans text-xs leading-relaxed text-[var(--ink-2)]">{step.claim}</p>
+        <p className="font-sans text-[13px] leading-relaxed text-[var(--ink-2)] sm:text-[13.5px]">
+          {step.claim}
+        </p>
 
-        <div className="rounded-[4px] border border-[var(--sig-h1)]/35 bg-[var(--sig-h1)]/5 p-2.5 text-xs">
-          <div className="flex items-center gap-1.5 font-sans font-medium text-[var(--sig-h1)]">
+        <div className="rounded-[4px] border border-[var(--sig-h1)]/35 bg-[var(--sig-h1)]/5 p-3">
+          <div className="flex items-center gap-1.5 font-sans text-xs font-medium text-[var(--sig-h1)]">
             <Sparkles className="h-3.5 w-3.5 shrink-0" />
-            <span>Попробовать прямо сейчас:</span>
+            <span>Попробовать / показать сейчас:</span>
           </div>
-          <p className="mt-1 font-sans text-[11px] leading-relaxed text-[var(--ink)]">
+          <p className="mt-1 font-sans text-xs leading-relaxed text-[var(--ink)] sm:text-[12.5px]">
             {step.tryNow}
           </p>
         </div>
 
-        <div className="flex items-center justify-between font-mono text-[10px] text-[var(--ink-muted)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--ink-muted)]">
           <span>{step.metricBadge}</span>
-          <span className="hidden sm:inline">клавиши ← / →</span>
+          <span className="hidden sm:inline">тяните угол ↖ · клавиши ← / →</span>
         </div>
       </div>
 
-      <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--rule)] pt-3">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--rule)] pt-3">
         <div className="flex items-center gap-1.5">
           {TOUR_STEPS.map((s, idx) => (
             <button
@@ -255,12 +411,12 @@ export function GuidedTourWidget({
           ))}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             disabled={stepIdx === 0}
             onClick={() => goToStep(stepIdx - 1)}
-            className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--rule-strong)] px-2.5 py-1 font-sans text-xs text-[var(--ink-2)] hover:text-[var(--ink)] disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--rule-strong)] px-3 py-1.5 font-sans text-xs text-[var(--ink-2)] hover:text-[var(--ink)] disabled:opacity-40"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
             Назад
@@ -269,7 +425,7 @@ export function GuidedTourWidget({
             <button
               type="button"
               onClick={() => goToStep(stepIdx + 1)}
-              className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--sig-h1)] px-3 py-1 font-sans text-xs font-medium text-white hover:opacity-90"
+              className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--sig-h1)] px-3.5 py-1.5 font-sans text-xs font-medium text-white hover:opacity-90"
             >
               Далее
               <ChevronRight className="h-3.5 w-3.5" />
@@ -278,7 +434,7 @@ export function GuidedTourWidget({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--ink)] px-3 py-1 font-sans text-xs font-medium text-[var(--bg)] hover:opacity-90"
+              className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--ink)] px-3.5 py-1.5 font-sans text-xs font-medium text-[var(--bg)] hover:opacity-90"
             >
               Готово
             </button>
