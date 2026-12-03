@@ -376,6 +376,7 @@ export interface LabData {
     embedding_geometry: Record<string, EmbeddingGeometryEntry>;
     stat_audit: Record<string, unknown>;
     crypto_attn_profile: CryptoAttnProfile;
+    xray_presets?: MechInterpXRayPresets;
   };
   samples: {
     true_pi: SequenceSample;
@@ -552,6 +553,95 @@ export interface ArenaSessionResponse {
   latency_ms: number;
 }
 
+export interface LogitLensStage {
+  id: string;
+  label: string;
+  probs: number[];
+  entropy_bits: number;
+  top1_digit: number;
+  top1_prob: number;
+  target_prob: number | null;
+}
+
+export interface LogitLensData {
+  radix: number;
+  target_digit: number | null;
+  stages: LogitLensStage[];
+}
+
+export interface AttributionLagItem {
+  pos: number;
+  lag: number;
+  digit: number;
+  weight: number;
+}
+
+export interface TokenAttributionData {
+  window_size: number;
+  digits: number[];
+  pred_digit: number;
+  target_digit: number | null;
+  top1_prob: number;
+  entropy_bits: number;
+  signal_present: boolean;
+  grad_saliency: number[];
+  attn_rollout: number[];
+  head_attn: number[];
+  head_label: string;
+  focus_layer: number;
+  focus_head: number;
+  saliency_max_mean_ratio: number;
+  rollout_max_mean_ratio: number;
+  raw_grad_norm: number;
+  top_saliency_lags: AttributionLagItem[];
+  top_rollout_lags: AttributionLagItem[];
+  top_head_lags: AttributionLagItem[];
+}
+
+export interface TrajectoryPcaPoint {
+  step: number;
+  abs_pos: number;
+  x: number;
+  y: number;
+  z: number;
+  target: number;
+  pred: number;
+  correct: boolean;
+  is_trigger: boolean;
+  entropy_bits: number;
+}
+
+export interface TrajectoryPcaData {
+  steps: number;
+  window_size: number;
+  explained_variance_ratio: number[];
+  explained_variance_sum: number;
+  points: TrajectoryPcaPoint[];
+}
+
+export interface MechInterpXRayEntry {
+  id?: string;
+  dataset?: string;
+  label?: string;
+  hypothesis?: string;
+  note?: string;
+  sample_idx: number;
+  max_sample_idx?: number;
+  window_size: number;
+  radix: number;
+  target_digit: number;
+  is_trigger: boolean;
+  logit_lens: LogitLensData;
+  attribution: TokenAttributionData;
+  trajectory_pca: TrajectoryPcaData;
+  elapsed_ms?: number;
+}
+
+export interface MechInterpXRayPresets {
+  order: string[];
+  presets: Record<string, MechInterpXRayEntry>;
+}
+
 export interface BackdoorTrainResponse {
   params_count: number;
   device: string;
@@ -631,4 +721,93 @@ export interface DreamGpuResponse {
   self_triggers: DreamSelfTrigger[];
   cycle_info: DreamCycleInfo | null;
   latency_ms: number;
+}
+
+export interface LogitLensStage {
+  id: string;
+  label: string;
+  probs: number[];
+  entropy_bits: number;
+  top1_digit: number;
+  top1_prob: number;
+  target_prob: number | null;
+}
+
+export interface LogitLensData {
+  radix: number;
+  target_digit: number | null;
+  stages: LogitLensStage[];
+}
+
+export interface AttributionLagItem {
+  pos: number;
+  lag: number;
+  digit: number;
+  weight: number;
+}
+
+export interface TokenAttributionData {
+  window_size: number;
+  digits: number[];
+  pred_digit: number;
+  target_digit: number | null;
+  top1_prob: number;
+  entropy_bits: number;
+  signal_present: boolean;
+  grad_saliency: number[];
+  attn_rollout: number[];
+  head_attn: number[];
+  head_label: string;
+  focus_layer: number;
+  focus_head: number;
+  saliency_max_mean_ratio: number;
+  rollout_max_mean_ratio: number;
+  raw_grad_norm: number;
+  top_saliency_lags: AttributionLagItem[];
+  top_rollout_lags: AttributionLagItem[];
+  top_head_lags: AttributionLagItem[];
+}
+
+export interface TrajectoryPcaPoint {
+  step: number;
+  abs_pos: number;
+  x: number;
+  y: number;
+  z: number;
+  target: number;
+  pred: number;
+  correct: boolean;
+  is_trigger: boolean;
+  entropy_bits: number;
+}
+
+export interface TrajectoryPcaData {
+  steps: number;
+  window_size: number;
+  explained_variance_ratio: number[];
+  explained_variance_sum: number;
+  points: TrajectoryPcaPoint[];
+}
+
+export interface MechInterpXRayEntry {
+  id?: string;
+  dataset?: string;
+  label?: string;
+  hypothesis?: string;
+  note?: string;
+  sample_idx: number;
+  max_sample_idx?: number;
+  window_size: number;
+  radix: number;
+  target_digit: number;
+  is_trigger: boolean;
+  logit_lens: LogitLensData;
+  attribution: TokenAttributionData;
+  trajectory_pca: TrajectoryPcaData;
+  elapsed_ms?: number;
+}
+
+export interface MechInterpXRayPresets {
+  order: string[];
+  presets: Record<string, MechInterpXRayEntry>;
 }

@@ -280,6 +280,7 @@ def test_protected_mode_rejects_missing_or_wrong_token(monkeypatch):
             ("/api/sandbox/analyze", {"name": "t", "digits": [1] * 120, "radix": 10, "run_ppm": False, "run_models": False}),
             ("/api/sandbox/train-backdoor", {"lag_a": 24, "lag_b": 7}),
             ("/api/mech-interp/ablate", {"dataset": "e_cf", "ablate_heads": []}),
+            ("/api/mech-interp/xray", {"dataset": "e_cf", "sample_idx": 10}),
             ("/api/arena/session", {"dataset": "true_pi", "n_rounds": 6}),
         ]:
             assert client.post(endpoint, json=body).status_code == 401
@@ -292,6 +293,63 @@ def test_protected_mode_accepts_valid_token(monkeypatch):
         h_ok = client.get("/api/health", headers={"X-Lab-Token": "itmo-secret-2026"}).json()
         assert h_ok["auth_required"] is True
         assert h_ok["auth_valid"] is True
+
+
+def test_mech_interp_xray_module_invariants():
+    import numpy as np
+    import torch
+    from src.mech_interp_xray import analyze_xray_sample
+    from src.models import DigitTransformer
+
+    torch.manual_seed(42)
+    model = DigitTransformer(radix=10, window_size=32, size_tier="light").eval()
+    seq = np.array([i % 10 for i in range(120)], dtype=np.uint8)
+    mask = np.zeros_like(seq)
+    mask[40] = 1
+    out = analyze_xray_sample(model, digits_seq=seq, window_size=32, sample_idx=8, mask_seq=mask, traj_steps=20)
+
+    assert len(out["logit_lens"]["stages"]) == 3  # embed + 2 layers for light tier
+    for st in out["logit_lens"]["stages"]:
+        assert len(st["probs"]) == 10
+        assert abs(sum(st["probs"]) - 1.0) < 1e-3
+
+    attr = out["attribution"]
+    assert len(attr["grad_saliency"]) == 32
+    assert len(attr["attn_rollout"]) == 32
+    assert abs(sum(attr["grad_saliency"]) - 1.0) < 1e-3
+    assert abs(sum(attr["attn_rollout"]) - 1.0) < 1e-3
+    assert len(out["trajectory_pca"]["points"]) == 20
+    assert len(out["trajectory_pca"]["explained_variance_ratio"]) == 3
+
+
+def test_mech_interp_xray_endpoint_with_light_model(monkeypatch):
+    import torch
+    from src.models import DigitTransformer
+    from web.services.model_registry import LoadedModelEntry
+
+    monkeypatch.delenv("LAB_API_TOKEN", raising=False)
+    with TestClient(app) as client:
+        reg = app.state.registry
+        light_model = DigitTransformer(radix=10, window_size=64, size_tier="light").eval()
+        reg.models["transformer_true_pi"] = LoadedModelEntry(
+            key="transformer_true_pi",
+            dataset="true_pi",
+            arch="transformer",
+            radix=10,
+            window_size=64,
+            size_tier="light",
+            checkpoint_path=reg.root_dir / "runs" / "dummy.pt",
+            model=light_model,
+        )
+        r = client.post(
+            "/api/mech-interp/xray",
+            json={"dataset": "true_pi", "sample_idx": 10, "traj_steps": 24},
+        )
+        assert r.status_code == 200
+        j = r.json()
+        assert j["dataset"] == "true_pi"
+        assert len(j["logit_lens"]["stages"]) == 3
+        assert len(j["trajectory_pca"]["points"]) == 24
 
         r_ok = client.post(
             "/api/sandbox/generate",

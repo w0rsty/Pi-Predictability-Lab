@@ -128,7 +128,7 @@ def build_lab_data() -> dict[str, Any]:
             "seed": int(config.get("seed", 42)),
             "mde_pp": 0.27,
             "se_pp": 0.095,
-            "cpu_tests_count": 42,
+            "cpu_tests_count": 44,
             "architectures": ["DigitMLP", "DigitCNN", "DigitGRU", "DigitTransformer"],
             "budget_params": "~250K",
         },
@@ -169,6 +169,11 @@ def build_lab_data() -> dict[str, Any]:
             "embedding_geometry": _read_json(exp5_dir / "embedding_geometry.json"),
             "stat_audit": _read_json(exp5_dir / "stat_audit.json"),
             "crypto_attn_profile": _load_crypto_attn_profile(),
+            "xray_presets": (
+                _read_json(exp5_dir / "mech_interp_xray.json")
+                if (exp5_dir / "mech_interp_xray.json").exists()
+                else {"order": [], "presets": {}}
+            ),
         },
         "samples": _build_real_samples(config, sample_len=2500),
     }

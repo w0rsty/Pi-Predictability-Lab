@@ -4,12 +4,14 @@ import type {
   AblationResponse,
   HeadAblationRow,
   LabData,
+  MechInterpXRayEntry,
   ThemeMode,
 } from "../../types/lab";
 import { getPlotlyColors } from "../../utils/plotlyTheme";
 import { playToggleClick } from "../../utils/tactileAudio";
 import { CornerReticles } from "../ui/CornerReticles";
 import { PlotlyChart } from "../ui/PlotlyChart";
+import { TransformerXRayPanel } from "./TransformerXRayPanel";
 
 interface MechInterpViewProps {
   data: LabData;
@@ -21,6 +23,20 @@ interface MechInterpViewProps {
     ablate_heads: [number, number][];
     max_windows?: number;
   }) => Promise<AblationResponse>;
+  onInspectXrayGpu?: (payload: {
+    dataset:
+      | "true_pi"
+      | "e_cf"
+      | "champernowne"
+      | "rational_1_97"
+      | "rational_1_999983"
+      | "csprng_backdoor";
+    sample_idx?: number | null;
+    find_next_trigger?: boolean;
+    traj_steps?: number;
+    focus_layer?: number | null;
+    focus_head?: number | null;
+  }) => Promise<MechInterpXRayEntry>;
 }
 
 const ABLATION_DATASETS: Array<{
@@ -95,6 +111,7 @@ export function MechInterpView({
   isGpuConnected,
   onOpenGpuModal,
   onAblateGpu,
+  onInspectXrayGpu,
 }: MechInterpViewProps) {
   const c = getPlotlyColors(theme);
 
@@ -971,6 +988,14 @@ export function MechInterpView({
           />
         </section>
       </div>
+
+      <TransformerXRayPanel
+        data={data}
+        theme={theme}
+        isGpuConnected={isGpuConnected}
+        onOpenGpuModal={onOpenGpuModal}
+        onInspectXrayGpu={onInspectXrayGpu}
+      />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import type {
   DreamDatasetId,
   DreamGpuResponse,
   HealthResponse,
+  MechInterpXRayEntry,
   SandboxAnalyzeResponse,
   SandboxGenerateResponse,
 } from "../types/lab";
@@ -312,6 +313,24 @@ export function useLocalGpu() {
     [postJson]
   );
 
+  const inspectXray = useCallback(
+    (payload: {
+      dataset:
+        | "true_pi"
+        | "e_cf"
+        | "champernowne"
+        | "rational_1_97"
+        | "rational_1_999983"
+        | "csprng_backdoor";
+      sample_idx?: number | null;
+      find_next_trigger?: boolean;
+      traj_steps?: number;
+      focus_layer?: number | null;
+      focus_head?: number | null;
+    }) => postJson<MechInterpXRayEntry>("/api/mech-interp/xray", payload),
+    [postJson]
+  );
+
   const fetchArenaSession = useCallback(
     (payload: { dataset: ArenaModeId; n_rounds: number; seed?: number }) =>
       postJson<ArenaSessionResponse>("/api/arena/session", payload),
@@ -360,6 +379,7 @@ export function useLocalGpu() {
     generateFormula,
     analyzeSequence,
     ablateHeads,
+    inspectXray,
     fetchArenaSession,
     trainBackdoor,
     generateDream,

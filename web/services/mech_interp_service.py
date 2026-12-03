@@ -10,6 +10,7 @@ import torch.nn.functional as F
 from src.data_generator import get_or_create_dataset, load_config
 from src.dataset import split_sequence_chronologically
 from src.evaluator import wilson_ci
+from src.mech_interp_xray import analyze_xray_sample
 from src.models import DigitTransformer
 from web.services.model_registry import ModelRegistry, ROOT_DIR
 
@@ -118,3 +119,58 @@ def run_multi_head_ablation_sync(
         "attention_profile": [round(float(x), 5) for x in attn_prof],
         "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
     }
+
+
+def run_xray_inspection_sync(
+    registry: ModelRegistry,
+    dataset: str,
+    sample_idx: int | None = None,
+    find_next_trigger: bool = False,
+    traj_steps: int = 80,
+    focus_layer: int | None = None,
+    focus_head: int | None = None,
+) -> dict[str, Any]:
+    """Считает Logit Lens, Token Attribution и 3D PCA траекторию на загруженном DigitTransformer."""
+    t0 = time.perf_counter()
+    model_key = f"transformer_{dataset}"
+    if model_key not in registry.models:
+        raise ValueError(f"Чекпойнт '{model_key}' не загружен. Доступны: {list(registry.models.keys())}")
+
+    entry = registry.models[model_key]
+    model = entry.model
+    assert isinstance(model, DigitTransformer)
+
+    config = load_config(ROOT_DIR / "configs" / "config.yaml")
+    req_len = 1_000_050 if dataset == "rational_1_97" else None
+    art = get_or_create_dataset(dataset, config=config, length=req_len)
+    split_cfg = config["data"]["split"]
+    split = split_sequence_chronologically(
+        art.digits, art.mask, float(split_cfg["train"]), float(split_cfg["val"]), float(split_cfg["test"])
+    )
+
+    win = entry.window_size
+    max_idx = len(split.test_digits) - win - 1
+    if max_idx < 0:
+        raise ValueError("Недостаточно данных в тестовом сплите")
+
+    idx = 100 if sample_idx is None else max(0, min(int(sample_idx), max_idx))
+    if find_next_trigger and split.test_mask is not None:
+        trig_rel = np.where(split.test_mask[win:] == 1)[0]
+        if len(trig_rel) > 0:
+            after = trig_rel[trig_rel > idx]
+            idx = int(after[0]) if len(after) > 0 else int(trig_rel[0])
+
+    res = analyze_xray_sample(
+        model,
+        digits_seq=split.test_digits,
+        window_size=win,
+        sample_idx=idx,
+        mask_seq=split.test_mask,
+        traj_steps=int(traj_steps),
+        focus_layer=focus_layer,
+        focus_head=focus_head,
+    )
+    res["dataset"] = dataset
+    res["max_sample_idx"] = int(max_idx)
+    res["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+    return res

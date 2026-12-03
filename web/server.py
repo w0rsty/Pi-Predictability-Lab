@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from web.services.arena_service import generate_live_arena_session
 from web.services.backdoor_trainer import train_custom_backdoor_sync
-from web.services.mech_interp_service import run_multi_head_ablation_sync
+from web.services.mech_interp_service import run_multi_head_ablation_sync, run_xray_inspection_sync
 from web.services.model_registry import ModelRegistry, ROOT_DIR
 from web.services.safe_math import SafeMathError
 from web.services.sandbox_service import (
@@ -74,6 +74,22 @@ class AblateRequest(BaseModel):
     dataset: Literal["true_pi", "e_cf", "champernowne", "rational_1_97", "csprng_backdoor"]
     ablate_heads: list[tuple[int, int]] = Field(default_factory=list, max_length=12)
     max_windows: int = Field(default=4000, ge=64, le=4000)
+
+
+class XRayRequest(BaseModel):
+    dataset: Literal[
+        "true_pi",
+        "e_cf",
+        "champernowne",
+        "rational_1_97",
+        "rational_1_999983",
+        "csprng_backdoor",
+    ]
+    sample_idx: int | None = Field(default=None, ge=0, le=500_000)
+    find_next_trigger: bool = False
+    traj_steps: int = Field(default=80, ge=16, le=128)
+    focus_layer: int | None = Field(default=None, ge=0, le=4)
+    focus_head: int | None = Field(default=None, ge=0, le=5)
 
 
 class ArenaSessionRequest(BaseModel):
@@ -264,6 +280,30 @@ async def api_mech_interp_ablate(req: AblateRequest, request: Request, _: None =
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except TimeoutError as exc:
         raise HTTPException(status_code=408, detail="Превышен таймаут GPU-абляции (25с)") from exc
+
+
+@app.post("/api/mech-interp/xray")
+async def api_mech_interp_xray(req: XRayRequest, request: Request, _: None = Depends(verify_lab_token)):
+    registry: ModelRegistry = request.app.state.registry
+    try:
+        async with registry.gpu_semaphore:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    run_xray_inspection_sync,
+                    registry,
+                    req.dataset,
+                    req.sample_idx,
+                    req.find_next_trigger,
+                    req.traj_steps,
+                    req.focus_layer,
+                    req.focus_head,
+                ),
+                timeout=20.0,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=408, detail="Превышен таймаут X-Ray анализа на GPU (20с)") from exc
 
 
 @app.post("/api/arena/session")

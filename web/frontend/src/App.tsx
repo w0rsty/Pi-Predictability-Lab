@@ -95,6 +95,7 @@ export function App() {
                   isGpuConnected={gpu.isConnected}
                   onOpenGpuModal={() => setGpuModalOpen(true)}
                   onAblateGpu={gpu.ablateHeads}
+                  onInspectXrayGpu={gpu.inspectXray}
                 />
               )}
               {activeTab === "sandbox" && (
