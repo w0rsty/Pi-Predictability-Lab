@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { animateFlipGrid, animateKeyPress } from "../../utils/animeMotion";
 import { formatToken } from "../../utils/arenaStats";
 
 interface ArenaKeypadProps {
@@ -20,9 +22,22 @@ export function ArenaKeypad({
   onSelect,
 }: ArenaKeypadProps) {
   const keys = Array.from({ length: radix }, (_, i) => i);
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!gridRef.current) return;
+    return animateFlipGrid(gridRef.current.querySelectorAll("[data-arena-key]"), 28);
+  }, [radix]);
+
+  useEffect(() => {
+    if (humanChoice === null || !gridRef.current) return;
+    const btn = gridRef.current.querySelector<HTMLElement>(`[data-arena-key='${humanChoice}']`);
+    return animateKeyPress(btn);
+  }, [humanChoice]);
 
   return (
     <div
+      ref={gridRef}
       className={`hardware-well grid gap-2 rounded-[6px] p-2.5 ${
         radix === 11 ? "grid-cols-4 sm:grid-cols-11" : "grid-cols-5 sm:grid-cols-10"
       }`}
@@ -50,10 +65,14 @@ export function ArenaKeypad({
         return (
           <button
             key={tok}
+            data-arena-key={tok}
             type="button"
             disabled={disabled}
             data-testid={`arena-key-${tok}`}
-            onClick={() => onSelect(tok)}
+            onClick={(e) => {
+              animateKeyPress(e.currentTarget);
+              onSelect(tok);
+            }}
             style={{
               background: pressed
                 ? "linear-gradient(180deg, #E2DDD2 0%, #D5CFC2 100%)"

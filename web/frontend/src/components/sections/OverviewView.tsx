@@ -1,5 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { LabData, TabId, ThemeMode } from "../../types/lab";
+import {
+  animateCounter,
+  animateHeroEntrance,
+  animateStaggerReveal,
+} from "../../utils/animeMotion";
 import { OpticalPiField } from "../hero/OpticalPiField";
 import { PiPianoSynth, type PianoStreamKey } from "../hero/PiPianoSynth";
 import { RandomWalkCanvas } from "../hero/RandomWalkCanvas";
@@ -150,6 +155,72 @@ export function OverviewView({
   pianoOverride,
 }: OverviewViewProps) {
   const [claimFilter, setClaimFilter] = useState<"ALL" | "H0" | "H1">("ALL");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const h1Ref = useRef<HTMLHeadingElement>(null);
+  const heroSideRef = useRef<HTMLDivElement>(null);
+  const heroWalkRef = useRef<HTMLDivElement>(null);
+  const claimsTableRef = useRef<HTMLTableSectionElement>(null);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const kpiItems = Array.from(root.querySelectorAll("[data-hero-kpi]"));
+    const stageItems = Array.from(root.querySelectorAll("[data-stage-row]"));
+    const cleanHero = animateHeroEntrance(
+      h1Ref.current,
+      heroSideRef.current,
+      heroWalkRef.current,
+      kpiItems,
+      stageItems,
+    );
+    const cleanCounters = [
+      animateCounter(
+        root.querySelector<HTMLElement>("[data-kpi-val='bits']"),
+        0,
+        3.3219,
+        (v) => `${v.toFixed(4)} бит`,
+        950,
+      ),
+      animateCounter(
+        root.querySelector<HTMLElement>("[data-kpi-val='h1']"),
+        0,
+        99.998,
+        (v) => `${v.toFixed(3)}%`,
+        1050,
+      ),
+      animateCounter(
+        root.querySelector<HTMLElement>("[data-kpi-val='bd']"),
+        0,
+        100.0,
+        (v) => `${v.toFixed(2)}%`,
+        1100,
+      ),
+      animateCounter(
+        root.querySelector<HTMLElement>("[data-kpi-val='fp']"),
+        12,
+        0,
+        (v) => `${Math.round(v)} / 12`,
+        900,
+      ),
+    ];
+    return () => {
+      cleanHero();
+      cleanCounters.forEach((fn) => fn());
+    };
+  }, []);
+
+  useEffect(() => {
+    const tbody = claimsTableRef.current;
+    if (!tbody) return;
+    const rows = Array.from(tbody.querySelectorAll("[data-claim-row]"));
+    return animateStaggerReveal(rows, {
+      delayStep: 55,
+      duration: 420,
+      offsetY: 16,
+      offsetX: -14,
+      scaleFrom: 0.98,
+    });
+  }, [claimFilter]);
 
   const filteredClaims = useMemo(
     () => (claimFilter === "ALL" ? CLAIMS : CLAIMS.filter((c) => c.group === claimFilter)),
@@ -157,17 +228,23 @@ export function OverviewView({
   );
 
   return (
-    <div className="space-y-16 pb-20">
+    <div ref={rootRef} className="space-y-16 pb-20">
       {/* ОТКРЫТАЯ РЕДАКЦИОННАЯ ШАПКА НА АРХИВНОЙ БУМАГЕ (единый цвет H1 без рыжего курсива) */}
       <section className="relative pt-2 pb-4">
         <OpticalPiField digits={data.samples.true_pi.digits} />
 
         <div className="relative z-10 grid gap-8 lg:grid-cols-[1.35fr_0.65fr] lg:items-end">
-          <h1 className="font-serif text-[38px] leading-[1.08] font-medium tracking-[-0.02em] text-[var(--ink)] sm:text-[50px] lg:text-[56px]">
+          <h1
+            ref={h1Ref}
+            className="font-serif text-[38px] leading-[1.08] font-medium tracking-[-0.02em] text-[var(--ink)] sm:text-[50px] lg:text-[56px]"
+          >
             Пределы предсказуемости цифр числа π и нейросетевой криптоаудит
           </h1>
 
-          <div className="space-y-3 border-t border-[var(--rule)] pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+          <div
+            ref={heroSideRef}
+            className="space-y-3 border-t border-[var(--rule)] pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6"
+          >
             <p className="text-sm leading-relaxed text-[var(--ink-2)]">
               Эмпирическая проверка гипотезы нормальности{" "}
               <span className="whitespace-nowrap">(<MathTex tex="H_0" />)</span> на{" "}
@@ -184,6 +261,7 @@ export function OverviewView({
       </section>
 
       {/* ШИРОКОФОРМАТНАЯ СЦЕНА: ТЁМНЫЙ ПЛОТТЕР RANDOM WALK НА ТЁПЛОМ СТОЛЕ */}
+      <div ref={heroWalkRef}>
       <RandomWalkCanvas
         samples={data.samples}
         theme={theme}
@@ -203,35 +281,47 @@ export function OverviewView({
 
               {/* 4 ориентира эксперимента прямо внутри приборной стойки */}
               <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-y border-[var(--device-rule)] py-4">
-                <div>
+                <div data-hero-kpi>
                   <div className="font-sans text-[11px] text-[var(--device-ink-2)]">
                     Предел log₂ 10
                   </div>
-                  <div className="mt-0.5 font-mono text-base font-medium tabular-nums text-[var(--dev-h0)]">
+                  <div
+                    data-kpi-val="bits"
+                    className="mt-0.5 font-mono text-base font-medium tabular-nums text-[var(--dev-h0)]"
+                  >
                     3.3219 бит
                   </div>
                 </div>
-                <div>
+                <div data-hero-kpi>
                   <div className="font-sans text-[11px] text-[var(--device-ink-2)]">
                     Обобщение H₁
                   </div>
-                  <div className="mt-0.5 font-mono text-base font-medium tabular-nums text-[var(--device-ink)]">
+                  <div
+                    data-kpi-val="h1"
+                    className="mt-0.5 font-mono text-base font-medium tabular-nums text-[var(--device-ink)]"
+                  >
                     99.998%
                   </div>
                 </div>
-                <div>
+                <div data-hero-kpi>
                   <div className="font-sans text-[11px] text-[var(--device-ink-2)]">
                     Таргет закладки
                   </div>
-                  <div className="mt-0.5 font-mono text-base font-medium tabular-nums text-[var(--dev-signal)]">
+                  <div
+                    data-kpi-val="bd"
+                    className="mt-0.5 font-mono text-base font-medium tabular-nums text-[var(--dev-signal)]"
+                  >
                     100.00%
                   </div>
                 </div>
-                <div>
+                <div data-hero-kpi>
                   <div className="font-sans text-[11px] text-[var(--device-ink-2)]">
                     Ложных голов на π
                   </div>
-                  <div className="mt-0.5 font-mono text-base font-medium tabular-nums text-[var(--device-ink)]">
+                  <div
+                    data-kpi-val="fp"
+                    className="mt-0.5 font-mono text-base font-medium tabular-nums text-[var(--device-ink)]"
+                  >
                     0 / 12
                   </div>
                 </div>
@@ -257,6 +347,7 @@ export function OverviewView({
           </>
         )}
       />
+      </div>
 
       {/* ПИАНИНО ПИ (НАСТОЛЬНЫЙ СИНТЕЗАТОР С КЛАВИШАМИ СЛОНОВОЙ КОСТИ) */}
       <PiPianoSynth
@@ -282,6 +373,7 @@ export function OverviewView({
           {STAGES.map((stage) => (
             <button
               key={stage.code}
+              data-stage-row
               type="button"
               onClick={() => onNavigate(stage.target, stage.hint)}
               className="group relative flex w-full flex-col gap-3 px-2 py-5 text-left transition-colors hover:bg-[var(--bg-hover)] sm:flex-row sm:items-center sm:gap-6"
@@ -355,10 +447,11 @@ export function OverviewView({
                   <th className="py-3">Ограничение</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody ref={claimsTableRef}>
                 {filteredClaims.map((row, idx) => (
                   <tr
-                    key={idx}
+                    key={`${claimFilter}-${idx}`}
+                    data-claim-row
                     onClick={() => onNavigate(row.targetTab, row.targetHint)}
                     role="button"
                     tabIndex={0}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, Volume2, X } from "lucide-react";
 import { SCALE_NOTE_NAMES, type SynthScale, usePiSynth } from "../../hooks/usePiSynth";
 import type { LabData, ThemeMode } from "../../types/lab";
+import { animateKeyPress, animateSpinOnce } from "../../utils/animeMotion";
 
 export type PianoStreamKey =
   | "true_pi"
@@ -42,6 +43,16 @@ export function PiPianoSynth({
   const synth = usePiSynth();
   const [streamKey, setStreamKey] = useState<PianoStreamKey>("true_pi");
   const scopeRef = useRef<HTMLCanvasElement | null>(null);
+  const keysGridRef = useRef<HTMLDivElement | null>(null);
+  const resetIconRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    if (synth.activeDigit === null || !keysGridRef.current) return;
+    const keyBtn = keysGridRef.current.querySelector<HTMLElement>(
+      `[data-piano-key='${synth.activeDigit}']`,
+    );
+    return animateKeyPress(keyBtn);
+  }, [synth.activeDigit, synth.stepIndex]);
 
   useEffect(() => {
     if (activeStreamOverride) {
@@ -200,6 +211,7 @@ export function PiPianoSynth({
           <button
             type="button"
             onClick={() => {
+              animateSpinOnce(resetIconRef.current, -360, 480);
               synth.setIsPlaying(false);
               synth.setStepIndex(0);
               synth.setActiveDigit(null);
@@ -207,7 +219,7 @@ export function PiPianoSynth({
             aria-label="Сброс позиции синтезатора"
             className="rounded-[4px] border border-[var(--device-rule)] bg-[var(--device-well)] p-1.5 text-[var(--device-ink-2)] hover:text-[var(--device-ink)]"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw ref={resetIconRef} className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
@@ -324,15 +336,19 @@ export function PiPianoSynth({
 
       {/* Клавиши слоновой кости с объёмной фаской внутри тёмного лотка */}
       <div className="p-5 pt-4">
-        <div className="hardware-well grid grid-cols-5 gap-2 rounded-[6px] p-2.5 sm:grid-cols-10">
+        <div ref={keysGridRef} className="hardware-well grid grid-cols-5 gap-2 rounded-[6px] p-2.5 sm:grid-cols-10">
           {Array.from({ length: 10 }, (_, digit) => {
             const active = synth.activeDigit === digit;
             return (
               <button
                 key={digit}
                 type="button"
+                data-piano-key={digit}
                 data-testid={`piano-key-${digit}`}
-                onClick={() => synth.playNote(digit, false)}
+                onClick={(e) => {
+                  animateKeyPress(e.currentTarget);
+                  synth.playNote(digit, false);
+                }}
                 style={{
                   background: active
                     ? "linear-gradient(180deg, #E2DDD2 0%, #D5CFC2 100%)"

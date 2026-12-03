@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, BookOpen, Calculator, Search, X } from "lucide-react";
+import { animatePanelReveal, animateStaggerReveal } from "../../utils/animeMotion";
 import {
   GLOSSARY_CATEGORIES,
   GLOSSARY_ENTRIES,
@@ -234,6 +235,24 @@ export function GlossaryDrawer({ open, onClose, onJumpToLab }: GlossaryDrawerPro
     "z-score": true,
     "holm-bonferroni": true,
   });
+  const drawerPanelRef = useRef<HTMLDivElement>(null);
+  const entriesListRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    return animatePanelReveal(drawerPanelRef.current, 64);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !entriesListRef.current) return;
+    const cards = Array.from(entriesListRef.current.querySelectorAll("article")).slice(0, 12);
+    return animateStaggerReveal(cards, {
+      delayStep: 35,
+      duration: 380,
+      offsetY: 14,
+      scaleFrom: 0.97,
+    });
+  }, [open, category, level]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -267,6 +286,7 @@ export function GlossaryDrawer({ open, onClose, onJumpToLab }: GlossaryDrawerPro
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px]">
       <div
+        ref={drawerPanelRef}
         role="dialog"
         aria-modal="true"
         aria-label="Словарь терминов и формул"
@@ -358,7 +378,7 @@ export function GlossaryDrawer({ open, onClose, onJumpToLab }: GlossaryDrawerPro
         </div>
 
         {/* Список терминов */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        <div ref={entriesListRef} className="flex-1 space-y-4 overflow-y-auto p-5">
           {filtered.length === 0 ? (
             <div className="rounded-[4px] border border-[var(--rule)] p-6 text-center font-sans text-xs text-[var(--ink-muted)]">
               По запросу «{query}» ничего не найдено.

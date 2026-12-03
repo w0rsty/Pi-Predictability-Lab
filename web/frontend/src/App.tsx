@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MotionConfig } from "motion/react";
+import { animateTabEnter } from "./utils/animeMotion";
 import { GlossaryDrawer } from "./components/layout/GlossaryDrawer";
 import { GuidedTourWidget } from "./components/layout/GuidedTourWidget";
 import { LocalGpuModal } from "./components/layout/LocalGpuModal";
@@ -33,6 +34,12 @@ export function App() {
     mask?: number[] | null;
   } | null>(null);
   const [pianoOverride, setPianoOverride] = useState<PianoStreamKey | undefined>(undefined);
+  const tabStageRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!labData) return;
+    return animateTabEnter(tabStageRef.current);
+  }, [activeTab, Boolean(labData)]);
 
   useEffect(() => {
     const base = import.meta.env.BASE_URL || "/";
@@ -104,7 +111,7 @@ export function App() {
               Загружаем канонический датасет lab_data.json…
             </div>
           ) : (
-            <>
+            <div key={activeTab} ref={tabStageRef}>
               {activeTab === "overview" && (
                 <OverviewView
                   data={labData}
@@ -151,7 +158,7 @@ export function App() {
                   onFetchLiveSession={gpu.fetchArenaSession}
                 />
               )}
-            </>
+            </div>
           )}
         </main>
 

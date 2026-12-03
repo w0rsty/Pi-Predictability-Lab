@@ -1,7 +1,9 @@
+import { useEffect, useRef } from "react";
 import { BookOpen, Compass, Moon, Sun } from "lucide-react";
 import { motion } from "motion/react";
 import type { GpuConnectionStatus } from "../../hooks/useLocalGpu";
 import type { HealthResponse, TabId, ThemeMode } from "../../types/lab";
+import { animateContinuousOrbit, animateSpinOnce } from "../../utils/animeMotion";
 
 interface NavbarProps {
   activeTab: TabId;
@@ -42,21 +44,46 @@ export function Navbar({
     ? gpuHealth.gpu_name.replace("NVIDIA GeForce ", "")
     : "Browser ONNX";
 
+  const logoRef = useRef<SVGSVGElement>(null);
+  const reticleOrbitRef = useRef<SVGGElement>(null);
+  const themeIconRef = useRef<HTMLSpanElement>(null);
+  const compassRef = useRef<SVGSVGElement>(null);
+
+  useEffect(() => {
+    const cleanSpin = animateSpinOnce(logoRef.current, 360, 720);
+    const cleanOrbit = animateContinuousOrbit(reticleOrbitRef.current, 24000);
+    return () => {
+      cleanSpin();
+      cleanOrbit();
+    };
+  }, []);
+
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--rule)] bg-[var(--bg)]/90 backdrop-blur-sm">
       <div className="mx-auto flex h-[56px] max-w-[1360px] items-center justify-between gap-4 px-5 sm:px-6 lg:px-12">
         {/* SVG-знак π + название Pi-Predictability-Lab */}
         <button
           type="button"
-          onClick={() => onSelectTab("overview")}
+          onClick={() => {
+            animateSpinOnce(logoRef.current, 360, 560);
+            onSelectTab("overview");
+          }}
           className="flex shrink-0 items-center gap-2.5 text-left focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-[var(--sig-h1)]"
         >
-          <svg viewBox="0 0 24 24" className="h-6 w-6 shrink-0" fill="none" aria-hidden="true">
-            <path
-              d="M2 6V2H6M18 2H22V6M22 18V22H18M6 22H2V18"
-              stroke="var(--ink-muted)"
-              strokeWidth="1.2"
-            />
+          <svg
+            ref={logoRef}
+            viewBox="0 0 24 24"
+            className="h-6 w-6 shrink-0"
+            fill="none"
+            aria-hidden="true"
+          >
+            <g ref={reticleOrbitRef} style={{ transformOrigin: "12px 12px" }}>
+              <path
+                d="M2 6V2H6M18 2H22V6M22 18V22H18M6 22H2V18"
+                stroke="var(--ink-muted)"
+                strokeWidth="1.2"
+              />
+            </g>
             <path
               d="M6.5 9H17.5M10 9V16.5M14.5 9V15.5L16.5 16.5"
               stroke="var(--ink)"
@@ -106,12 +133,15 @@ export function Navbar({
           {onStartTour && (
             <button
               type="button"
-              onClick={onStartTour}
+              onClick={() => {
+                animateSpinOnce(compassRef.current, 360, 520);
+                onStartTour();
+              }}
               aria-label="Экскурсия по лаборатории"
               title="Интерактивная экскурсия по лаборатории (9 актов)"
               className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--rule-strong)] px-2 py-1 font-sans text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--sig-h1)] hover:text-[var(--sig-h1)]"
             >
-              <Compass className="h-3.5 w-3.5 text-[var(--sig-h1)]" />
+              <Compass ref={compassRef} className="h-3.5 w-3.5 text-[var(--sig-h1)]" />
               <span className="hidden lg:inline">Экскурсия</span>
             </button>
           )}
@@ -161,7 +191,10 @@ export function Navbar({
 
           <button
             type="button"
-            onClick={onToggleTheme}
+            onClick={() => {
+              animateSpinOnce(themeIconRef.current, 180, 440);
+              onToggleTheme();
+            }}
             data-testid="theme-toggle-btn"
             aria-label={
               theme === "light"
@@ -171,7 +204,9 @@ export function Navbar({
             title={theme === "light" ? "Тёмная тема (Warm Basalt)" : "Светлая тема (Archival Desk)"}
             className="flex h-7 w-7 items-center justify-center text-[var(--ink-2)] transition-colors hover:text-[var(--ink)]"
           >
-            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            <span ref={themeIconRef} className="inline-flex items-center justify-center">
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </span>
           </button>
 
           <a

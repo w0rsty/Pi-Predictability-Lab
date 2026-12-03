@@ -17,6 +17,7 @@ import {
   streamDreamGeneration,
   type DreamSpeedMode,
 } from "../../utils/dreamEngine";
+import { animateFlipGrid } from "../../utils/animeMotion";
 import { getPlotlyColors } from "../../utils/plotlyTheme";
 import { PlotlyChart } from "../ui/PlotlyChart";
 
@@ -283,6 +284,12 @@ export function DreamLabPanel({
   const abortRef = useRef<AbortController | null>(null);
   const rngRef = useRef<() => number>(createMulberry32(42));
   const elapsedAccMsRef = useRef<number>(0);
+  const modelGridRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!modelGridRef.current) return;
+    return animateFlipGrid(modelGridRef.current.querySelectorAll("[data-dream-card]"), 55);
+  }, []);
 
   // Ленивая загрузка dream_seeds.json только при открытии вкладки «Сны нейросети»
   useEffect(() => {
@@ -663,10 +670,11 @@ export function DreamLabPanel({
             <div className="mb-2 font-sans text-xs font-medium text-[var(--ink-2)]">
               1. Выберите обученную модель DigitTransformer
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div ref={modelGridRef} className="grid grid-cols-2 gap-2">
               {MODEL_CARDS.map((m) => (
                 <button
                   key={m.id}
+                  data-dream-card
                   type="button"
                   data-testid={`dream-model-${m.id}`}
                   onClick={() => handleSelectModel(m.id)}

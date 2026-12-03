@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw } from "lucide-react";
 import type {
   LabData,
   MechInterpXRayEntry,
   ThemeMode,
 } from "../../types/lab";
+import { animateFlipGrid, animateStaggerReveal } from "../../utils/animeMotion";
 import { getPlotlyColors } from "../../utils/plotlyTheme";
 import { PlotlyChart } from "../ui/PlotlyChart";
 
@@ -70,9 +71,33 @@ export function TransformerXRayPanel({
   const [trajSource, setTrajSource] = useState<"trained" | "untrained">("trained");
   const [trajCursor, setTrajCursor] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const lensStagesRef = useRef<HTMLDivElement>(null);
+  const attrStripRef = useRef<HTMLDivElement>(null);
 
   const staticEntry = presetBundle?.presets?.[selectedId] ?? null;
   const activeEntry = liveEntry ?? staticEntry;
+
+  useEffect(() => {
+    const container = lensStagesRef.current;
+    if (!container) return;
+    const cards = Array.from(container.querySelectorAll("[data-lens-stage]"));
+    return animateFlipGrid(cards, 55);
+  }, [selectedId, activeEntry?.sample_idx]);
+
+  useEffect(() => {
+    if (attrView !== "strip") return;
+    const container = attrStripRef.current;
+    if (!container) return;
+    const tokens = Array.from(container.querySelectorAll("[data-attr-token]"));
+    return animateStaggerReveal(tokens, {
+      delayStep: 10,
+      duration: 360,
+      offsetY: 16,
+      scaleFrom: 0.65,
+      rotateFrom: -8,
+      ease: "outBack",
+    });
+  }, [selectedId, activeEntry?.sample_idx, attrMode, attrView]);
 
   const activeDataset =
     (activeEntry?.dataset as XRayDatasetId | undefined) ??
@@ -387,13 +412,14 @@ export function TransformerXRayPanel({
             }}
           />
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div ref={lensStagesRef} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {lens.stages.map((st) => {
               const hit = st.top1_digit === activeEntry.target_digit;
               const predTok = st.top1_digit === 10 && lens.radix === 11 ? "sep" : st.top1_digit;
               return (
                 <div
                   key={st.id}
+                  data-lens-stage
                   className="rounded-[3px] border border-[var(--rule)] px-2.5 py-2 text-xs"
                 >
                   <div className="truncate font-sans text-[10px] text-[var(--ink-muted)]">
@@ -611,7 +637,7 @@ export function TransformerXRayPanel({
           </div>
         ) : (
         <div className="rounded-[4px] border border-[var(--rule)] bg-[var(--bg-alt)]/55 p-3">
-          <div className="flex flex-wrap gap-1">
+          <div ref={attrStripRef} className="flex flex-wrap gap-1">
             {attr.digits.map((d, pos) => {
               const w = attrWeights[pos] ?? 0;
               const norm = Math.min(1, w / maxAttrWeight);
@@ -623,6 +649,7 @@ export function TransformerXRayPanel({
               return (
                 <button
                   key={pos}
+                  data-attr-token
                   type="button"
                   onMouseEnter={() => setHoveredPos(pos)}
                   onClick={() => setHoveredPos(pos)}

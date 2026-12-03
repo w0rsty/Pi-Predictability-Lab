@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   BackdoorTrainResponse,
   DreamDatasetId,
@@ -8,6 +8,7 @@ import type {
   SandboxGenerateResponse,
   ThemeMode,
 } from "../../types/lab";
+import { animateBarsRise, animateFlipGrid, animateTabEnter } from "../../utils/animeMotion";
 import {
   analyzeDigitsInBrowser,
   generateChampernowneBrowser,
@@ -134,6 +135,25 @@ export function SandboxView({
     () => analyzeDigitsInBrowser(digits, seqRadix),
     [digits, seqRadix]
   );
+
+  const sandboxGridRef = useRef<HTMLDivElement>(null);
+  const sandboxStatsRef = useRef<HTMLDivElement>(null);
+  const sandboxBarsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    return animateTabEnter(sandboxGridRef.current);
+  }, [tab]);
+
+  useEffect(() => {
+    const cleanups: Array<() => void> = [];
+    if (sandboxStatsRef.current) {
+      cleanups.push(animateFlipGrid(sandboxStatsRef.current.querySelectorAll("[data-sandbox-stat]"), 50));
+    }
+    if (sandboxBarsRef.current) {
+      cleanups.push(animateBarsRise(sandboxBarsRef.current.querySelectorAll("[data-sandbox-bar]"), 22));
+    }
+    return () => cleanups.forEach((fn) => fn());
+  }, [label, digits.length, seqRadix, tab]);
 
   const applyRational = (pVal: number, qVal: number, lenVal: number, radixVal: number) => {
     const safeNum = Number.isFinite(pVal) ? Math.max(0, Math.floor(pVal)) : 1;
@@ -411,7 +431,7 @@ export function SandboxView({
         })}
       </div>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+      <div ref={sandboxGridRef} key={tab} className="grid grid-cols-1 gap-8 lg:grid-cols-12">
         {tab === "dream" ? (
           <DreamLabPanel
             theme={theme}
@@ -751,6 +771,7 @@ export function SandboxView({
                   }}
                 />
                 <div
+                  ref={sandboxBarsRef}
                   className="grid items-end gap-1.5"
                   style={{
                     gridTemplateColumns: `repeat(${Math.min(seqRadix, 16)}, minmax(0, 1fr))`,
@@ -764,7 +785,8 @@ export function SandboxView({
                       <div key={dIdx} className="flex flex-col items-center gap-1">
                         <div className="flex h-[56px] w-full items-end justify-center">
                           <div
-                            className="w-full max-w-[14px] rounded-t-[1px] transition-[height] duration-200"
+                            data-sandbox-bar
+                            className="w-full max-w-[14px] origin-bottom rounded-t-[1px] transition-[height] duration-200"
                             style={{
                               height: `${barH}px`,
                               backgroundColor:
@@ -877,8 +899,11 @@ export function SandboxView({
               {digits.length > 280 ? "…" : ""}
             </div>
 
-            <div className="grid grid-cols-2 divide-y divide-[var(--device-rule)] rounded-[4px] border border-[var(--device-rule)] bg-[var(--device-well)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-              <div className="p-3">
+            <div
+              ref={sandboxStatsRef}
+              className="grid grid-cols-2 divide-y divide-[var(--device-rule)] rounded-[4px] border border-[var(--device-rule)] bg-[var(--device-well)] sm:grid-cols-4 sm:divide-x sm:divide-y-0"
+            >
+              <div data-sandbox-stat className="p-3">
                 <div className="font-sans text-[11px] text-[var(--device-ink-muted)]">
                   Энтропия Шеннона
                 </div>
@@ -886,7 +911,7 @@ export function SandboxView({
                   {localStats.entropyBits.toFixed(3)} / {localStats.shannonLimitBits.toFixed(2)} b
                 </div>
               </div>
-              <div className="p-3">
+              <div data-sandbox-stat className="p-3">
                 <div className="font-sans text-[11px] text-[var(--device-ink-muted)]">
                   χ² p-value
                 </div>
@@ -894,7 +919,7 @@ export function SandboxView({
                   {localStats.chi2PValue.toFixed(4)}
                 </div>
               </div>
-              <div className="p-3">
+              <div data-sandbox-stat className="p-3">
                 <div className="font-sans text-[11px] text-[var(--device-ink-muted)]">
                   Markov k=1 Acc
                 </div>
@@ -908,7 +933,7 @@ export function SandboxView({
                   {(localStats.markovK1Acc * 100).toFixed(2)}%
                 </div>
               </div>
-              <div className="p-3">
+              <div data-sandbox-stat className="p-3">
                 <div className="font-sans text-[11px] text-[var(--device-ink-muted)]">
                   {serverResult?.ppm ? "PPM-C (GPU)" : "Уник. 2-грамм"}
                 </div>

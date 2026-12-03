@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { LabData, ThemeMode } from "../../types/lab";
+import { animateStaggerReveal, animateTabEnter } from "../../utils/animeMotion";
 import { getPlotlyColors } from "../../utils/plotlyTheme";
 import { CornerReticles } from "../ui/CornerReticles";
 import { PlotlyChart } from "../ui/PlotlyChart";
@@ -31,6 +32,28 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
   const [subTab, setSubTab] = useState<AtlasSubTab>(requestedSubTab?.subTab ?? "exp1");
   const [leakageMode, setLeakageMode] = useState<"shuffle" | "chronological">("shuffle");
   const c = getPlotlyColors(theme);
+  const subTabBodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const body = subTabBodyRef.current;
+    if (!body) return;
+    const cleanEnter = animateTabEnter(body);
+    const rows = Array.from(body.querySelectorAll("tbody tr"));
+    const cleanRows =
+      rows.length > 0
+        ? animateStaggerReveal(rows, {
+            delayStep: 28,
+            duration: 360,
+            offsetY: 12,
+            offsetX: -10,
+            scaleFrom: 0.98,
+          })
+        : () => {};
+    return () => {
+      cleanEnter();
+      cleanRows();
+    };
+  }, [subTab]);
 
   useEffect(() => {
     if (requestedSubTab?.subTab) {
@@ -136,6 +159,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
         })}
       </div>
 
+      <div ref={subTabBodyRef} key={subTab}>
       {subTab === "exp1" && (
         <section className="space-y-8">
           <div className="max-w-3xl">
@@ -607,6 +631,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 }

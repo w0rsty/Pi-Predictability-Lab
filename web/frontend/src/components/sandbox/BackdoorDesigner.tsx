@@ -7,6 +7,7 @@ import {
   generateCryptoRandomDigits,
   type CustomBackdoorParams,
 } from "../../utils/browserMath";
+import { animateBarsRise, animateFlipGrid } from "../../utils/animeMotion";
 import { inferBatchWindows, type OnnxBatchResult } from "../../utils/onnxEngine";
 
 interface BackdoorDesignerProps {
@@ -292,6 +293,18 @@ export function BackdoorDesigner({
   const maxCondCount = Math.max(1, ...audit.conditionalCounts);
   const isCanonicalLags =
     (params.lagA === 24 && params.lagB === 7) || (params.lagA === 7 && params.lagB === 24);
+  const presetGridRef = useRef<HTMLDivElement>(null);
+  const condBarsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!presetGridRef.current) return;
+    return animateFlipGrid(presetGridRef.current.querySelectorAll("[data-backdoor-preset]"), 50);
+  }, []);
+
+  useEffect(() => {
+    if (!condBarsRef.current) return;
+    return animateBarsRise(condBarsRef.current.querySelectorAll("[data-cond-bar]"), 24);
+  }, [generated]);
 
   return (
     <div className="space-y-5 pt-2">
@@ -319,10 +332,11 @@ export function BackdoorDesigner({
         <div className="mb-2 font-sans text-xs font-medium text-[var(--ink-2)]">
           Пресеты закладок
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div ref={presetGridRef} className="grid grid-cols-2 gap-2">
           {PRESETS.map((p) => (
             <button
               key={p.id}
+              data-backdoor-preset
               type="button"
               data-testid={`backdoor-preset-${p.id}`}
               onClick={() => applyPreset(p)}
@@ -529,14 +543,18 @@ export function BackdoorDesigner({
           <div className="font-mono text-[10px] text-[var(--device-ink-muted)]">
             Распределение цифр строго в точках закладки (оранжевый столбик = 0 появлений, закладка выдаёт себя):
           </div>
-          <div className="grid grid-cols-10 items-end gap-1 rounded-[3px] border border-[var(--device-rule)] bg-[var(--device-well)] px-2 pt-2 pb-1">
+          <div
+            ref={condBarsRef}
+            className="grid grid-cols-10 items-end gap-1 rounded-[3px] border border-[var(--device-rule)] bg-[var(--device-well)] px-2 pt-2 pb-1"
+          >
             {audit.conditionalCounts.map((cnt, d) => {
               const h = cnt === 0 ? 2 : Math.max(4, Math.round((cnt / maxCondCount) * 28));
               return (
                 <div key={d} className="flex flex-col items-center gap-0.5">
                   <div className="flex h-[30px] items-end">
                     <div
-                      className="w-2.5 rounded-t-[1px]"
+                      data-cond-bar
+                      className="w-2.5 origin-bottom rounded-t-[1px]"
                       style={{
                         height: `${h}px`,
                         backgroundColor:

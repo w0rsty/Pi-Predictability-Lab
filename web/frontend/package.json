@@ -12,6 +12,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "animejs": "^5.0.0",
     "katex": "^0.16.21",
     "lucide-react": "^1.0.0",
     "motion": "^12.0.0",

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Volume2, VolumeX } from "lucide-react";
 import type {
   AblationResponse,
@@ -7,6 +7,7 @@ import type {
   MechInterpXRayEntry,
   ThemeMode,
 } from "../../types/lab";
+import { animateSvgOscilloscope } from "../../utils/animeMotion";
 import { getPlotlyColors } from "../../utils/plotlyTheme";
 import { playToggleClick } from "../../utils/tactileAudio";
 import { CornerReticles } from "../ui/CornerReticles";
@@ -272,6 +273,11 @@ export function MechInterpView({
   const backdoor = data.samples.csprng_backdoor;
   const triggers = backdoor.triggers;
   const [triggerCursor, setTriggerCursor] = useState(0);
+  const cryptoSvgRef = useRef<SVGSVGElement>(null);
+
+  useEffect(() => {
+    return animateSvgOscilloscope(cryptoSvgRef.current);
+  }, [triggerCursor]);
   const currentTrig = triggers[triggerCursor % Math.max(1, triggers.length)];
   const targetLocalIdx = currentTrig ? currentTrig.t : 35;
   const winStart = Math.max(0, targetLocalIdx - 26);
@@ -754,6 +760,7 @@ export function MechInterpView({
           </div>
 
           <svg
+            ref={cryptoSvgRef}
             viewBox={`0 0 ${winDigits.length * 34} 134`}
             className="h-[134px] w-full min-w-[740px]"
             role="img"
@@ -770,6 +777,7 @@ export function MechInterpView({
                   return (
                     <path
                       key="arc-24"
+                      data-crypto-arc="24"
                       d={`M ${xSrc} 78 Q ${mid} 6 ${xTarget} 78`}
                       fill="none"
                       stroke="#DF6244"
@@ -782,6 +790,7 @@ export function MechInterpView({
                   return (
                     <path
                       key="arc-7"
+                      data-crypto-arc="7"
                       d={`M ${xSrc} 78 Q ${mid} 34 ${xTarget} 78`}
                       fill="none"
                       stroke="#D4A148"
@@ -822,7 +831,11 @@ export function MechInterpView({
                       : "#1B1A18";
 
               return (
-                <g key={absIdx}>
+                <g
+                  key={absIdx}
+                  data-crypto-node={isTarget || isLag24 || isLag7 || isLag1 ? "active" : "idle"}
+                  style={{ transformOrigin: `${x + 15}px 97px` }}
+                >
                   <rect
                     x={x}
                     y={80}

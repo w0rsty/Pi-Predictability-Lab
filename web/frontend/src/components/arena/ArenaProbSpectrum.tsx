@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { animateBarsRise } from "../../utils/animeMotion";
 import { formatToken } from "../../utils/arenaStats";
 
 interface ArenaProbSpectrumProps {
@@ -15,6 +17,12 @@ export function ArenaProbSpectrum({
 }: ArenaProbSpectrumProps) {
   const tokens = Array.from({ length: radix }, (_, i) => i);
   const chancePct = 100 / Math.max(2, radix);
+  const spectrumGridRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!spectrumGridRef.current) return;
+    return animateBarsRise(spectrumGridRef.current.querySelectorAll("[data-spec-bar]"), 22);
+  }, [tfProbs, ppmProbs, target]);
 
   return (
     <div className="space-y-2">
@@ -44,6 +52,7 @@ export function ArenaProbSpectrum({
         />
 
         <div
+          ref={spectrumGridRef}
           className="grid items-end gap-1.5"
           style={{ gridTemplateColumns: `repeat(${radix}, minmax(0, 1fr))` }}
         >
@@ -58,7 +67,8 @@ export function ArenaProbSpectrum({
               <div key={tok} className="flex flex-col items-center gap-1">
                 <div className="flex h-[52px] w-full items-end justify-center gap-0.5">
                   <div
-                    className="w-[42%] max-w-[12px] rounded-t-[1px] transition-[height] duration-200"
+                    data-spec-bar
+                    className="w-[42%] max-w-[12px] origin-bottom rounded-t-[1px] transition-[height] duration-200"
                     style={{
                       height: `${hTf}px`,
                       backgroundColor: "#DF6244",
@@ -66,7 +76,8 @@ export function ArenaProbSpectrum({
                     title={`Transformer (${formatToken(tok, radix)}): ${pTf.toFixed(1)}%`}
                   />
                   <div
-                    className="w-[42%] max-w-[12px] rounded-t-[1px] transition-[height] duration-200"
+                    data-spec-bar
+                    className="w-[42%] max-w-[12px] origin-bottom rounded-t-[1px] transition-[height] duration-200"
                     style={{
                       height: `${hPpm}px`,
                       backgroundColor: "#5E9EA8",

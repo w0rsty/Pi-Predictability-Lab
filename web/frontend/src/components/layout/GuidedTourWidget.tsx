@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { animatePanelReveal, animateSpinOnce, animateTabEnter } from "../../utils/animeMotion";
 import {
   BookOpen,
   ChevronLeft,
@@ -162,6 +163,23 @@ export function GuidedTourWidget({
     mode: "left" | "top" | "corner";
   } | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
+  const stepBodyRef = useRef<HTMLDivElement | null>(null);
+  const tourCompassRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    if (!open || minimized) return;
+    return animatePanelReveal(asideRef.current, 40);
+  }, [open, minimized]);
+
+  useEffect(() => {
+    if (!open || minimized) return;
+    const cleanStep = animateTabEnter(stepBodyRef.current);
+    const cleanSpin = animateSpinOnce(tourCompassRef.current, 180, 420);
+    return () => {
+      cleanStep();
+      cleanSpin();
+    };
+  }, [open, minimized, stepIdx]);
 
   const step = TOUR_STEPS[stepIdx] ?? TOUR_STEPS[0];
 
@@ -296,7 +314,7 @@ export function GuidedTourWidget({
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--rule)] pb-3">
         <div className="flex items-center gap-2">
-          <Compass className="h-4 w-4 text-[var(--sig-h1)]" />
+          <Compass ref={tourCompassRef} className="h-4 w-4 text-[var(--sig-h1)]" />
           <span className="font-mono text-xs uppercase tracking-wider text-[var(--sig-h1)]">
             {step.kicker}
           </span>
@@ -370,7 +388,7 @@ export function GuidedTourWidget({
         </div>
       </div>
 
-      <div className="mt-3.5 flex-1 space-y-3 overflow-y-auto pr-1">
+      <div key={stepIdx} ref={stepBodyRef} className="mt-3.5 flex-1 space-y-3 overflow-y-auto pr-1">
         <h3 className="font-serif text-[18px] leading-snug font-medium text-[var(--ink)] sm:text-[20px]">
           {step.title}
         </h3>
