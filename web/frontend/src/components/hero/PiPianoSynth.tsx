@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, Volume2, X } from "lucide-react";
-import { SCALE_NOTE_NAMES, type SynthScale, usePiSynth } from "../../hooks/usePiSynth";
+import {
+  SCALE_NOTE_NAMES,
+  type SynthScale,
+  type SynthTimbre,
+  usePiSynth,
+} from "../../hooks/usePiSynth";
 import type { LabData, ThemeMode } from "../../types/lab";
 import { animateKeyPress, animateSpinOnce } from "../../utils/animeMotion";
 
@@ -184,13 +189,25 @@ export function PiPianoSynth({
 
         <div className="flex flex-wrap items-center gap-2">
           <select
+            aria-label="Тембр пианино"
+            value={synth.timbre}
+            onChange={(e) => synth.setTimbre(e.target.value as SynthTimbre)}
+            className="device-select"
+          >
+            <option value="felt">Felt Piano</option>
+            <option value="rhodes">Rhodes</option>
+            <option value="celesta">Челеста</option>
+          </select>
+
+          <select
             aria-label="Музыкальный строй"
             value={synth.scale}
             onChange={(e) => synth.setScale(e.target.value as SynthScale)}
             className="device-select"
           >
             <option value="pentatonic">Пентатоника</option>
-            <option value="minor">Минор</option>
+            <option value="minor">Неоклассика Минор</option>
+            <option value="lydian">Лидийский</option>
             <option value="chromatic">Хроматика</option>
           </select>
 
@@ -278,14 +295,38 @@ export function PiPianoSynth({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-5 font-sans text-xs text-[var(--device-ink-2)]">
+        <div className="flex flex-wrap items-center gap-4 font-sans text-xs text-[var(--device-ink-2)]">
+          <button
+            type="button"
+            onClick={() => synth.setSustain((v) => !v)}
+            title="Педаль сустейна и мягкий концертный зал"
+            className={`rounded-[3px] border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+              synth.sustain
+                ? "border-[var(--dev-signal)]/70 bg-[var(--device-well)] text-[var(--device-ink)]"
+                : "border-[var(--device-rule)] text-[var(--device-ink-muted)] hover:text-[var(--device-ink)]"
+            }`}
+          >
+            Педаль
+          </button>
+          <button
+            type="button"
+            onClick={() => synth.setHarmonyPad((v) => !v)}
+            title="Тёплая басовая опора каждые 4 шага"
+            className={`rounded-[3px] border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+              synth.harmonyPad
+                ? "border-[var(--dev-signal)]/70 bg-[var(--device-well)] text-[var(--device-ink)]"
+                : "border-[var(--device-rule)] text-[var(--device-ink-muted)] hover:text-[var(--device-ink)]"
+            }`}
+          >
+            Бас-опора
+          </button>
           <label className="flex items-center gap-2.5">
             <span className="font-mono text-[11px] tabular-nums">BPM {synth.bpm}</span>
             <input
               type="range"
-              min={90}
-              max={360}
-              step={10}
+              min={70}
+              max={280}
+              step={6}
               value={synth.bpm}
               onChange={(e) => synth.setBpm(Number(e.target.value))}
               className="instrument-slider w-20"
