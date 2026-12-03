@@ -105,6 +105,19 @@ function formatPVal(raw: number | string): string {
   return raw.toFixed(4);
 }
 
+function formatHeadRoleRu(role?: string, isSig?: boolean): string {
+  const map: Record<string, string> = {
+    redundant: "Дублирующая (отключение не влияет)",
+    significant_circuit: "Ключевая схема вычисления",
+    even_2k_attention: "Внимание на чётные звенья 2k",
+    carry_boundary: "Отслеживание переноса разряда",
+    backdoor_lag_circuit: "Привязка к лагам закладки t−24 / t−7",
+  };
+  if (role && map[role]) return map[role];
+  if (role) return role;
+  return isSig ? "Значимая схема (Holm)" : "Дублирующая (не влияет)";
+}
+
 export function MechInterpView({
   data,
   theme,
@@ -282,51 +295,111 @@ export function MechInterpView({
 
   return (
     <div className="space-y-14 pb-20">
-      {/* Открытая шапка на бумаге */}
-      <div className="grid gap-4 border-b border-[var(--rule)] pb-5 md:grid-cols-[1fr_auto] md:items-end">
-        <div>
-          <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--ink)] sm:text-4xl">
-            Абляция схем внимания, крипто-осциллограф и геометрия весов
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--ink-2)]">
-            Каузальное выключение 12 голов Mini-Transformer, локализация двухлаговой закладки в{" "}
-            <code className="font-mono text-[var(--ink)]">os.urandom</code> и геометрия эмбеддингов
-            цифр 0..9.
-          </p>
-        </div>
-        <div className="font-sans text-xs text-[var(--ink-muted)] md:text-right">
-          <div>3 слоя × 4 головы · поправка Холма–Бонферрони</div>
-          <div className="font-mono text-[11px]">120 tests · 33 significant · 0/12 on π</div>
-        </div>
-      </div>
-
-      {/* ПРИБОР 1: ТЁМНЫЙ ПУЛЬТ АБЛЯЦИИ (3×4 МАТРИЦА + ПРАВАЯ СТОЙКА) */}
-      <section className="hardware-device overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--device-rule)] px-5 py-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 className="font-serif text-xl font-medium text-[var(--device-ink)]">
-                Пульт отключения голов внимания
-              </h2>
-              <button
-                type="button"
-                onClick={() => setToggleSound((s) => !s)}
-                aria-label="Переключить звук тумблеров"
-                className="inline-flex items-center gap-1.5 rounded-[3px] border border-[var(--device-rule)] bg-[var(--device-well)] px-2.5 py-0.5 font-sans text-[11px] text-[var(--device-ink-2)] hover:text-[var(--device-ink)]"
-              >
-                {toggleSound ? (
-                  <Volume2 className="h-3 w-3 text-[var(--dev-signal)]" />
-                ) : (
-                  <VolumeX className="h-3 w-3 text-[var(--device-ink-muted)]" />
-                )}
-                Звук тумблеров: {toggleSound ? "Вкл" : "Выкл"}
-              </button>
-            </div>
-            <p className="font-sans text-xs text-[var(--device-ink-muted)]">
-              Нажмите на тумблер для обнуления вклада головы в остаточный поток · срез:{" "}
-              <span className="font-mono text-[var(--device-ink)]">{ablationSubset}</span>
+      {/* Открытая шапка на бумаге + оглавление раздела */}
+      <header className="space-y-5 border-b border-[var(--rule)] pb-6">
+        <div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
+          <div>
+            <span className="desk-kicker text-[var(--sig-h1)]">
+              Эксперимент 5 · Вскрываем «чёрный ящик» нейросети
+            </span>
+            <h1 className="mt-1 font-serif text-3xl font-medium tracking-tight text-[var(--ink)] sm:text-4xl">
+              Как нейросеть решает задачи изнутри (Мехинтерп)
+            </h1>
+            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[var(--ink-2)]">
+              Высокая точность на тесте ещё не объясняет, <strong className="font-medium text-[var(--ink)]">как</strong> модель получила ответ.
+              Ниже собраны четыре прибора, которые позволяют заглянуть внутрь обученного{" "}
+              <code className="font-mono text-[var(--ink)]">DigitTransformer</code>: выключить его отдельные модули,
+              отследить поиск скрытой закладки в <code className="font-mono text-[var(--ink)]">os.urandom</code>,
+              посмотреть карту цифр и проследить рождение ответа по слоям.
             </p>
           </div>
+          <div className="font-sans text-xs text-[var(--ink-muted)] md:text-right">
+            <div>3 слоя × 4 головы · поправка Холма–Бонферрони</div>
+            <div className="font-mono text-[11px]">120 проверок · 33 значимых · 0/12 ложных на π</div>
+          </div>
+        </div>
+
+        {/* Быстрая навигация по 4 блокам */}
+        <nav aria-label="Разделы Мехинтерпа" className="flex flex-wrap gap-2">
+          {[
+            { href: "#mech-ablation", label: "1. Пульт отключения голов (3×4)" },
+            { href: "#mech-backdoor", label: "2. Как сеть находит закладку в шуме" },
+            { href: "#mech-pca-probe", label: "3. Карта цифр 0..9 и зонды памяти" },
+            { href: "#mech-xray", label: "4. Послойный X-Ray и 3D-орбиты" },
+          ].map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              className="rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg-alt)]/60 px-3 py-1.5 font-sans text-xs text-[var(--ink)] transition-colors hover:border-[var(--sig-h1)] hover:text-[var(--sig-h1)]"
+            >
+              {item.label}
+            </a>
+          ))}
+        </nav>
+      </header>
+
+      {/* БЛОК 1: ПОНЯТНОЕ ВВЕДЕНИЕ + ПУЛЬТ АБЛЯЦИИ 3×4 */}
+      <section id="mech-ablation" className="space-y-4 scroll-mt-20">
+        <div className="grid gap-4 lg:grid-cols-12 lg:items-end">
+          <div className="lg:col-span-8">
+            <h2 className="font-serif text-2xl font-medium text-[var(--ink)]">
+              1. Пульт отключения голов внимания (Причинная абляция)
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-2)]">
+              Трансформер состоит из 3 слоёв, в каждом — по 4 независимых «головы внимания» (всего 12).
+              Каждая голова умеет смотреть на свои позиции в прошлом: одна ищет чётные звенья в{" "}
+              <code className="font-mono text-[var(--ink)]">e_cf</code>, другая — скрытую закладку на{" "}
+              <code className="font-mono text-[var(--ink)]">t−24</code>.
+              Нажмите на любой тумблер ниже, чтобы <strong className="font-medium text-[var(--ink)]">временно отключить</strong> эту голову и увидеть,
+              рухнет ли точность сети. Если модель проседает (бейдж{" "}
+              <code className="font-mono text-[var(--sig-h1)]">ВАЖНАЯ</code>) — мы нашли ключевую деталь алгоритма.
+            </p>
+          </div>
+          <div className="rounded-[4px] border border-[var(--rule)] bg-[var(--bg-alt)]/60 p-3 font-sans text-xs text-[var(--ink-2)] lg:col-span-4">
+            <div className="font-medium text-[var(--ink)]">Как проверять:</div>
+            <div className="mt-1 leading-relaxed">
+              Выберите <code className="font-mono">Backdoor</code> и отключите{" "}
+              <code className="font-mono text-[var(--sig-h1)]">L0·H1</code> — точность на закладках рухнет на{" "}
+              <strong>−13.11 п.п.</strong> А на <code className="font-mono">true_pi (H₀)</code> не сломается ни одна из 12 голов.
+            </div>
+          </div>
+        </div>
+
+        <div className="hardware-device overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--device-rule)] px-5 py-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-serif text-lg font-medium text-[var(--device-ink)]">
+                  Матрица переключателей 3 слоёв × 4 головы
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setToggleSound((s) => !s)}
+                  aria-label="Переключить звук тумблеров"
+                  className="inline-flex items-center gap-1.5 rounded-[3px] border border-[var(--device-rule)] bg-[var(--device-well)] px-2.5 py-0.5 font-sans text-[11px] text-[var(--device-ink-2)] hover:text-[var(--device-ink)]"
+                >
+                  {toggleSound ? (
+                    <Volume2 className="h-3 w-3 text-[var(--dev-signal)]" />
+                  ) : (
+                    <VolumeX className="h-3 w-3 text-[var(--device-ink-muted)]" />
+                  )}
+                  Звук: {toggleSound ? "Вкл" : "Выкл"}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 font-sans text-[11px] text-[var(--device-ink-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--dev-led-on)]" />
+                  Зелёный — голова работает
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--dev-led-off)]" />
+                  Красный — отключена (обнулена)
+                </span>
+                <span>
+                  Срез данных: <span className="font-mono text-[var(--device-ink)]">{ablationSubset}</span>
+                </span>
+              </div>
+            </div>
 
           <div className="flex flex-col items-start gap-2 sm:items-end">
             <div className="flex flex-wrap rounded-[4px] border border-[var(--device-rule)] bg-[var(--device-well)] p-0.5">
@@ -458,8 +531,11 @@ export function MechInterpView({
                       </div>
 
                       {isSig && (
-                        <span className="rounded-[2px] border border-[var(--dev-signal)]/65 px-1 py-0.5 font-mono text-[9px] font-medium text-[var(--dev-signal)]">
-                          HOLM*
+                        <span
+                          title="Статистически значимый вклад после поправки Холма–Бонферрони"
+                          className="rounded-[2px] border border-[var(--dev-signal)]/65 px-1.5 py-0.5 font-mono text-[9px] font-medium text-[var(--dev-signal)]"
+                        >
+                          ВАЖНАЯ
                         </span>
                       )}
                     </div>
@@ -555,11 +631,10 @@ export function MechInterpView({
                       {focusedRow ? formatPVal(focusedRow.mcnemar_p_holm) : "—"}
                     </dd>
                   </div>
-                  <div className="flex justify-between py-1.5">
+                  <div className="flex justify-between gap-3 py-1.5">
                     <dt className="text-[var(--device-ink-muted)]">Роль схемы</dt>
-                    <dd className="text-right font-mono text-[var(--device-ink-2)]">
-                      {focusedRow?.head_role ??
-                        (focusedRow?.mcnemar_sig_holm ? "significant_circuit" : "redundant")}
+                    <dd className="text-right font-sans text-[var(--device-ink-2)]">
+                      {formatHeadRoleRu(focusedRow?.head_role, focusedRow?.mcnemar_sig_holm)}
                     </dd>
                   </div>
                 </dl>
@@ -597,17 +672,34 @@ export function MechInterpView({
             </div>
           </div>
         </div>
+        </div>
       </section>
 
-      {/* ПРИБОР 2: ТЁМНЫЙ КРИПТО-ОСЦИЛЛОГРАФ */}
-      <section className="hardware-device p-5 space-y-6">
+      {/* БЛОК 2: КРИПТО-ОСЦИЛЛОГРАФ С ПОНЯТНЫМ ОБЪЯСНЕНИЕМ */}
+      <section id="mech-backdoor" className="space-y-4 border-t border-[var(--rule)] pt-10 scroll-mt-20">
+        <div className="max-w-4xl space-y-1.5">
+          <h2 className="font-serif text-2xl font-medium text-[var(--ink)]">
+            2. Как нейросеть находит скрытую закладку в криптографическом шуме
+          </h2>
+          <p className="text-sm leading-relaxed text-[var(--ink-2)]">
+            Мы взяли криптостойкий шум (<code className="font-mono text-[var(--ink)]">os.urandom</code>) и в 4% мест незаметно подменили цифру по секретному правилу,
+            связывающему позиции <strong className="font-medium text-[var(--ink)]">24 шага назад</strong> (<code className="font-mono">t−24</code>) и{" "}
+            <strong className="font-medium text-[var(--ink)]">7 шагов назад</strong> (<code className="font-mono">t−7</code>): если их сумма кратна 10, а предыдущая цифра меньше 4,
+            следующая цифра вычисляется по формуле{" "}
+            <code className="font-mono text-[var(--ink)]">(4·a + b + 5) mod 10</code>.
+            Все 10 цифр продолжают выпадать одинаково часто, поэтому классические тесты (хи-квадрат и PPM-C) ничего не замечают — а{" "}
+            <strong className="font-medium text-[var(--ink)]">дуги внимания ниже</strong> показывают, как Transformer находит обе далёкие опоры и предсказывает закладку со 100%-й точностью.
+          </p>
+        </div>
+
+        <div className="hardware-device p-5 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--device-rule)] pb-4">
           <div>
-            <h2 className="font-serif text-xl font-medium text-[var(--device-ink)]">
-              Локализация двухлаговой закладки и сравнение детекторов
-            </h2>
+            <h3 className="font-serif text-lg font-medium text-[var(--device-ink)]">
+              Осциллограф закладки: куда смотрит голова {cryptoAttn.focus_head_label}
+            </h3>
             <p className="mt-1 text-xs text-[var(--device-ink-2)]">
-              Условие:{" "}
+              Сработало условие:{" "}
               <code className="font-mono text-[var(--device-ink)]">
                 (d[t-24] + d[t-7]) mod 10 == 0 и d[t-1] &lt; 4
               </code>{" "}
@@ -617,7 +709,7 @@ export function MechInterpView({
               </code>
               {currentTrig && (
                 <span className="ml-2 font-mono text-[11px] text-[var(--device-ink-muted)]">
-                  (t={currentTrig.t}: a={currentTrig.a}, b={currentTrig.b}, c={currentTrig.c} →{" "}
+                  (индекс t={currentTrig.t}: a={currentTrig.a}, b={currentTrig.b}, c={currentTrig.c} →{" "}
                   {currentTrig.target})
                 </span>
               )}
@@ -840,26 +932,33 @@ export function MechInterpView({
                 line: { color: "#5E9EA8", width: 1.5 },
               },
             ]}
-            layout={{
-              margin: { l: 48, r: 16, t: 16, b: 44 },
-              xaxis: { title: { text: "Лаг относительно целевой позиции t" } },
-              yaxis: { title: { text: "Вес внимания (%)" } },
-              legend: { orientation: "h", y: 1.15 },
-            }}
-          />
+              layout={{
+                margin: { l: 48, r: 16, t: 16, b: 44 },
+                xaxis: { title: { text: "Лаг относительно целевой позиции t" } },
+                yaxis: { title: { text: "Вес внимания (%)" } },
+                legend: { orientation: "h", y: 1.15 },
+              }}
+            />
+          </div>
         </div>
       </section>
 
-      {/* НАУЧНЫЕ ГРАФИКИ НАПРЯМУЮ НА БУМАГЕ (БЕЗ КОРОБОК!) */}
-      <div className="grid grid-cols-1 gap-10 border-t border-[var(--rule)] pt-10 lg:grid-cols-2">
-        <section className="space-y-4">
+      {/* БЛОК 3: КАРТА ЭМБЕДДИНГОВ 2D PCA И ЛИНЕЙНОЕ ЗОНДИРОВАНИЕ */}
+      <section id="mech-pca-probe" className="grid grid-cols-1 gap-10 border-t border-[var(--rule)] pt-10 lg:grid-cols-2 scroll-mt-20">
+        <div className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--rule)] pb-3">
             <div>
               <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
-                Геометрия эмбеддингов цифр 0..9 (PCA 2D)
+                3а. Карта цифр 0..9 внутри сети («арифметические часы»)
               </h2>
-              <div className="mt-1 font-sans text-xs text-[var(--ink-2)]">
-                Перестановочный тест (10,000 перестановок) · d_model = {embEntry.d_model}
+              <p className="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">
+                Каждой цифре в модели соответствует числовой вектор (эмбеддинг). Если модель поняла смысл
+                порядка и счёта (как на <code className="font-mono text-[var(--ink)]">1/999983</code> или{" "}
+                <code className="font-mono text-[var(--ink)]">e_cf</code>), соседние цифры 0→1→2...→8 располагаются
+                близко по дуге, а на <code className="font-mono text-[var(--ink)]">true_pi</code> точки разбросаны случайно.
+              </p>
+              <div className="mt-1 font-sans text-[11px] text-[var(--ink-muted)]">
+                Перестановочный тест (10,000 проверок) · d_model = {embEntry.d_model}
               </div>
             </div>
 
@@ -935,19 +1034,21 @@ export function MechInterpView({
               </div>
             </div>
           </div>
-        </section>
+        </div>
 
-        <section className="space-y-4">
+        <div className="space-y-4">
           <div className="border-b border-[var(--rule)] pb-3">
             <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
-              Линейное зондирование скрытых состояний (GRU против Transformer)
+              3б. Линейное зондирование памяти (GRU против Transformer)
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">
-              Обученные модели против случайной инициализации (для несбалансированного класса{" "}
-              <code className="font-mono text-[var(--ink)]">champ_carry</code> используется Balanced
-              Accuracy). Фазы <code className="font-mono text-[var(--ink)]">e_cf_phase</code> и{" "}
-              <code className="font-mono text-[var(--ink)]">rat97_phase</code> разделимы уже до
-              обучения.
+              Проверяем, какие скрытые понятия нейросеть научилась хранить внутри своих слоёв: сравниваем{" "}
+              <strong className="font-medium text-[var(--ink)]">обученную сеть</strong> с точно такой же{" "}
+              <strong className="font-medium text-[var(--ink)]">необученной (контроль)</strong>.
+              Простые фазы <code className="font-mono text-[var(--ink)]">e_cf_phase</code> и{" "}
+              <code className="font-mono text-[var(--ink)]">rat97_phase</code> разделимы уже до обучения,
+              поэтому важен редкий перенос разряда <code className="font-mono text-[var(--ink)]">champ_carry</code>{" "}
+              (98.44% у GRU).
             </p>
           </div>
 
@@ -986,16 +1087,18 @@ export function MechInterpView({
               legend: { orientation: "h", y: 1.12 },
             }}
           />
-        </section>
-      </div>
+        </div>
+      </section>
 
-      <TransformerXRayPanel
-        data={data}
-        theme={theme}
-        isGpuConnected={isGpuConnected}
-        onOpenGpuModal={onOpenGpuModal}
-        onInspectXrayGpu={onInspectXrayGpu}
-      />
+      <div id="mech-xray" className="scroll-mt-20">
+        <TransformerXRayPanel
+          data={data}
+          theme={theme}
+          isGpuConnected={isGpuConnected}
+          onOpenGpuModal={onOpenGpuModal}
+          onInspectXrayGpu={onInspectXrayGpu}
+        />
+      </div>
     </div>
   );
 }

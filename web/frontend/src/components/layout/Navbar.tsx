@@ -107,6 +107,7 @@ export function Navbar({
             <button
               type="button"
               onClick={onStartTour}
+              aria-label="Экскурсия по лаборатории"
               title="Интерактивная экскурсия по лаборатории (9 актов)"
               className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--rule-strong)] px-2 py-1 font-sans text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--sig-h1)] hover:text-[var(--sig-h1)]"
             >
@@ -118,6 +119,7 @@ export function Navbar({
             <button
               type="button"
               onClick={onOpenGlossary}
+              aria-label="Словарь терминов"
               title="Словарь терминов, формул и мини-калькуляторов"
               className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--rule-strong)] px-2 py-1 font-sans text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--sig-h1)] hover:text-[var(--sig-h1)]"
             >

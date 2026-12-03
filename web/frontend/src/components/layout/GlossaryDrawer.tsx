@@ -385,7 +385,7 @@ export function GlossaryDrawer({ open, onClose, onJumpToLab }: GlossaryDrawerPro
                 </p>
 
                 {entry.formula && (
-                  <div className="mt-2.5 rounded-[3px] bg-[var(--paper-sunk)] px-3 py-1.5 font-mono text-[11px] text-[var(--ink)]">
+                  <div className="mt-2.5 rounded-[3px] border border-[var(--rule)] bg-[var(--bg-alt)] px-3 py-1.5 font-mono text-[11px] text-[var(--ink)]">
                     {entry.formula}
                   </div>
                 )}

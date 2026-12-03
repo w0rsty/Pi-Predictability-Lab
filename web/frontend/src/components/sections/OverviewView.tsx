@@ -106,6 +106,15 @@ const STAGES = [
   },
 ];
 
+function formatTestsCountRu(n: number): string {
+  const mod100 = Math.abs(n) % 100;
+  const mod10 = mod100 % 10;
+  if (mod100 >= 11 && mod100 <= 19) return `${n} автотестов`;
+  if (mod10 === 1) return `${n} автотест`;
+  if (mod10 >= 2 && mod10 <= 4) return `${n} автотеста`;
+  return `${n} автотестов`;
+}
+
 export function OverviewView({
   data,
   theme,
@@ -142,7 +151,7 @@ export function OverviewView({
               абляции.
             </p>
             <div className="font-mono text-[11px] text-[var(--ink-muted)]">
-              10⁶ цифр · окно L = 64 · 4 архитектуры · {data.meta.cpu_tests_count} автотеста
+              10⁶ цифр · окно L = 64 · 4 архитектуры · {formatTestsCountRu(data.meta.cpu_tests_count)}
             </div>
           </div>
         </div>

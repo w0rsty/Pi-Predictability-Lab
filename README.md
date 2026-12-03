@@ -5,7 +5,9 @@
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.4%2B-EE4C2C)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-<!-- TODO(release): после публикации релиза на Zenodo вставить DOI-бейдж и 30-секундный демо-GIF -->
+[![README English](https://img.shields.io/badge/README-English-235A63)](README.en.md)
+
+**Язык / Language:** **Русский** · [English](README.en.md)
 
 > **Интерактивная веб-лаборатория:** [w0rsty.github.io/Pi-Predictability-Lab](https://w0rsty.github.io/Pi-Predictability-Lab/) — браузерные ONNX-модели `DigitTransformer`, 2D Random Walk, Пианино $\pi$, Арена «Человек против нейросети», Конструктор закладок и «Сны нейросети».
 
@@ -57,7 +59,7 @@
 | Модель | Конфигурация ([`src/models.py`](src/models.py)) | Параметры (`K=10, L=64`) |
 | --- | --- | :---: |
 | `DigitMLP` | Embedding `d=16`, разворот `L*16`, три блока `Linear + LayerNorm + GELU` | `247,650` |
-| `DigitCNN` | Дилатированная `1D-CNN`, 4 остаточных блока `(1, 2, 8, 16)` с `BatchNorm1d` | `249,658` |
+| `DigitCNN` | Дилатированная `1D-CNN`, 4 остаточных блока `(1, 2, 8, 16)` (`BatchNorm1d` в Exp 1–3; `LayerNorm` по умолчанию после Exp 4) | `249,658` |
 | `DigitGRU` | Двухслойная `GRU` (`H=160` для `cuDNN`) + выходная проекция в `FP32` | `242,090` |
 | `DigitTransformer` | Pre-LN GPT-декодер (`3` слоя, `4` головы, `d_model=96`), каузальный `SDPA`, Weight Tying | `250,080` |
 

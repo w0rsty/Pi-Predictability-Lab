@@ -524,7 +524,7 @@ export function TransformerXRayPanel({
           className={`flex flex-wrap items-center justify-between gap-3 rounded-[4px] border px-3.5 py-2.5 text-xs ${
             attr.signal_present
               ? "border-[var(--sig-h1)]/45 bg-[var(--sig-h1)]/5 text-[var(--ink)]"
-              : "border-[var(--rule-strong)] bg-[var(--paper-sunk)] text-[var(--ink-2)]"
+              : "border-[var(--rule-strong)] bg-[var(--bg-alt)] text-[var(--ink-2)]"
           }`}
         >
           <div>
@@ -565,7 +565,7 @@ export function TransformerXRayPanel({
 
         {/* Лента токенов окна или треугольная матрица Q×K */}
         {attrView === "matrix" && attr.head_matrix && attr.head_matrix.length > 0 ? (
-          <div className="rounded-[4px] border border-[var(--rule)] bg-[var(--paper-sunk)]/40 p-3">
+          <div className="rounded-[4px] border border-[var(--rule)] bg-[var(--bg-alt)]/55 p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--ink-2)]">
               <span>
                 Каузальная матрица внимания головы <strong className="text-[var(--ink)]">{attr.head_label}</strong>{" "}
@@ -610,7 +610,7 @@ export function TransformerXRayPanel({
             />
           </div>
         ) : (
-        <div className="rounded-[4px] border border-[var(--rule)] bg-[var(--paper-sunk)]/40 p-3">
+        <div className="rounded-[4px] border border-[var(--rule)] bg-[var(--bg-alt)]/55 p-3">
           <div className="flex flex-wrap gap-1">
             {attr.digits.map((d, pos) => {
               const w = attrWeights[pos] ?? 0;
@@ -695,7 +695,7 @@ export function TransformerXRayPanel({
                   onClick={() => setTrajSource("trained")}
                   className={`rounded-[2px] px-2.5 py-1 ${
                     trajSource === "trained"
-                      ? "bg-[var(--sig-h1)] font-medium text-white"
+                      ? "bg-[var(--sig-h1)] font-medium text-[#FAF9F5]"
                       : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                   }`}
                 >
@@ -718,7 +718,7 @@ export function TransformerXRayPanel({
             <button
               type="button"
               onClick={() => setIsPlaying((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-[3px] border border-[var(--rule-strong)] bg-[var(--paper-sunk)] px-3 py-1.5 font-sans text-xs font-medium text-[var(--ink)] hover:border-[var(--sig-h1)]"
+              className="inline-flex items-center gap-1.5 rounded-[3px] border border-[var(--rule-strong)] bg-[var(--bg-alt)] px-3 py-1.5 font-sans text-xs font-medium text-[var(--ink)] hover:border-[var(--sig-h1)]"
             >
               {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {isPlaying ? "Пауза" : "Проиграть орбиту"}
@@ -790,6 +790,7 @@ export function TransformerXRayPanel({
               layout={{
                 margin: { l: 0, r: 0, t: 8, b: 8 },
                 scene: {
+                  aspectmode: "cube",
                   xaxis: { title: { text: "PC1" } },
                   yaxis: { title: { text: "PC2" } },
                   zaxis: { title: { text: "PC3" } },

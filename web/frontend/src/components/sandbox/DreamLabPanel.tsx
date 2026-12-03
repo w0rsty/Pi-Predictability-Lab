@@ -17,6 +17,7 @@ import {
   streamDreamGeneration,
   type DreamSpeedMode,
 } from "../../utils/dreamEngine";
+import { getPlotlyColors } from "../../utils/plotlyTheme";
 import { PlotlyChart } from "../ui/PlotlyChart";
 
 interface DreamLabPanelProps {
@@ -231,7 +232,9 @@ function DualDreamWalkCanvas({
           )}
           <span className="flex items-center gap-1.5 text-[#DF6244]">
             <span className="inline-block h-0.5 w-3 bg-[#DF6244]" />
-            Сон трансформера (R={dreamDisp.toFixed(1)}, √N={brownianExpected.toFixed(1)})
+            {dreamTokens.length > 0
+              ? `Сон трансформера (R=${dreamDisp.toFixed(1)}, √N=${brownianExpected.toFixed(1)})`
+              : "Сон трансформера (ожидание запуска)"}
           </span>
         </div>
       </div>
@@ -279,6 +282,7 @@ export function DreamLabPanel({
 
   const abortRef = useRef<AbortController | null>(null);
   const rngRef = useRef<() => number>(createMulberry32(42));
+  const elapsedAccMsRef = useRef<number>(0);
 
   // Ленивая загрузка dream_seeds.json только при открытии вкладки «Сны нейросети»
   useEffect(() => {
@@ -321,20 +325,22 @@ export function DreamLabPanel({
 
   const vocabSize = dataset === "e_cf" ? 11 : 10;
 
+  const customParsedTokens = useMemo(() => {
+    if (customSeedText.trim().length === 0) return [] as number[];
+    return customSeedText
+      .replace(/[\s,]+/g, "")
+      .split("")
+      .map((ch) => (dataset === "e_cf" && ch === ";" ? 10 : Number.parseInt(ch, 10)))
+      .filter((d) => Number.isFinite(d) && d >= 0 && d < vocabSize);
+  }, [customSeedText, dataset, vocabSize]);
+
   const { seedTokens, groundTruth, hasGroundTruth } = useMemo(() => {
-    if (customSeedText.trim().length > 0) {
-      const cleaned = customSeedText
-        .replace(/[\s,]+/g, "")
-        .split("")
-        .map((ch) => (dataset === "e_cf" && ch === ";" ? 10 : Number.parseInt(ch, 10)))
-        .filter((d) => Number.isFinite(d) && d >= 0 && d < vocabSize);
-      if (cleaned.length >= 64) {
-        return {
-          seedTokens: cleaned.slice(0, 64),
-          groundTruth: [] as number[],
-          hasGroundTruth: false,
-        };
-      }
+    if (customParsedTokens.length >= 64) {
+      return {
+        seedTokens: customParsedTokens.slice(0, 64),
+        groundTruth: [] as number[],
+        hasGroundTruth: false,
+      };
     }
     if (dataset === "csprng_backdoor" && freshCryptoSeed) {
       return {
@@ -366,6 +372,7 @@ export function DreamLabPanel({
     setCycleInfo(null);
     setSelectedTriggerStep(null);
     setElapsedMs(0);
+    elapsedAccMsRef.current = 0;
     setStatusError(null);
     rngRef.current = createMulberry32(42 + Math.round(temperature * 100));
   }, [stopGeneration, temperature]);
@@ -449,6 +456,7 @@ export function DreamLabPanel({
     abortRef.current = controller;
     setIsRunning(true);
     setEngineUsed("ONNX WASM");
+    const prevElapsed = startFrom.length === 0 ? 0 : elapsedAccMsRef.current;
     const tStart = performance.now();
 
     try {
@@ -478,7 +486,9 @@ export function DreamLabPanel({
             setSelfTriggers((prev) => [...prev, ...newTrigs]);
             setSelectedTriggerStep(newTrigs[newTrigs.length - 1].step);
           }
-          setElapsedMs(Math.round(performance.now() - tStart));
+          const totalMs = Math.round(prevElapsed + (performance.now() - tStart));
+          elapsedAccMsRef.current = totalMs;
+          setElapsedMs(totalMs);
         },
       });
     } catch (err) {
@@ -555,6 +565,8 @@ export function DreamLabPanel({
   const currentEntropy = rawEntropies.length > 0 ? rawEntropies[rawEntropies.length - 1] : shannonLimit;
   const tokPerSec = elapsedMs > 50 && generated.length > 0 ? (generated.length / (elapsedMs / 1000)).toFixed(1) : "—";
 
+  const plotlyColors = getPlotlyColors(theme);
+
   // Данные для научного графика под прибором (Plotly)
   const chartData = useMemo((): Data[] => {
     if (rawEntropies.length < 10) return [];
@@ -566,7 +578,7 @@ export function DreamLabPanel({
         type: "scatter",
         mode: "lines",
         name: "Энтропия модели H(P)",
-        line: { color: "#BF4328", width: 2 },
+        line: { color: plotlyColors.h1, width: 2 },
       },
       {
         x: [1, xs.length],
@@ -574,7 +586,7 @@ export function DreamLabPanel({
         type: "scatter",
         mode: "lines",
         name: `Предел log₂(${vocabSize})`,
-        line: { color: "#6E6A63", width: 1.2, dash: "dash" },
+        line: { color: plotlyColors.h0, width: 1.3, dash: "dash" },
       },
     ];
 
@@ -602,16 +614,16 @@ export function DreamLabPanel({
         mode: "lines",
         name: "Точность (окно 20)",
         yaxis: "y2",
-        line: { color: "#2F7A4D", width: 1.8 },
+        line: { color: theme === "dark" ? "#4d9e6d" : "#2f7a4d", width: 1.8 },
       });
     }
     return traces;
-  }, [rawEntropies, shannonLimit, vocabSize, hasGroundTruth, generated, groundTruth]);
+  }, [rawEntropies, shannonLimit, vocabSize, hasGroundTruth, generated, groundTruth, plotlyColors]);
 
   const chartLayout = useMemo((): Partial<Layout> => {
     return {
       title: { text: "Динамика энтропии шага и совпадения с реальной константой" },
-      margin: { l: 52, r: hasGroundTruth ? 54 : 20, t: 46, b: 68 },
+      margin: { l: 52, r: hasGroundTruth ? 54 : 20, t: 54, b: 48 },
       xaxis: { title: { text: "Шаг генерации t" } },
       yaxis: {
         title: { text: "Энтропия H_t (бит)" },
@@ -628,7 +640,7 @@ export function DreamLabPanel({
             },
           }
         : {}),
-      legend: { orientation: "h", y: -0.28, x: 0 },
+      legend: { orientation: "h", y: 1.13, x: 0 },
     };
   }, [hasGroundTruth, shannonLimit]);
 
@@ -713,7 +725,8 @@ export function DreamLabPanel({
             )}
             <details className="rounded-[4px] border border-[var(--rule)] bg-[var(--bg-alt)]/40 px-3 py-1.5 text-xs">
               <summary className="cursor-pointer font-sans text-[11px] text-[var(--ink-2)] hover:text-[var(--ink)]">
-                Изменить затравку вручную (64 символа)
+                Изменить затравку вручную (64 символа) · сейчас{" "}
+                <span className="font-mono">{customParsedTokens.length}/64</span>
               </summary>
               <textarea
                 rows={2}
@@ -729,6 +742,15 @@ export function DreamLabPanel({
                 }
                 className="mt-2 w-full rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg)] p-2 font-mono text-xs text-[var(--ink)] focus:border-[var(--sig-h1)] focus:outline-none"
               />
+              {customSeedText.trim().length > 0 && (
+                <div className="mt-1 font-mono text-[10px] text-[var(--ink-muted)]">
+                  {customParsedTokens.length < 64
+                    ? `Не хватает ${64 - customParsedTokens.length} симв. — пока используется пресет`
+                    : customParsedTokens.length > 64
+                      ? `Берутся первые 64 из ${customParsedTokens.length} символов`
+                      : "Ровно 64 символа — используется ваша затравка"}
+                </div>
+              )}
             </details>
           </div>
 
@@ -826,7 +848,11 @@ export function DreamLabPanel({
                   checked={useGpuMode}
                   onChange={(e) => {
                     stopGeneration();
-                    setUseGpuMode(e.target.checked);
+                    const checked = e.target.checked;
+                    setUseGpuMode(checked);
+                    if (!checked && targetSteps > 500) {
+                      setTargetSteps(300);
+                    }
                   }}
                 />
                 Считать мгновенно на Local GPU (до 1000 шагов)
@@ -1075,8 +1101,9 @@ export function DreamLabPanel({
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <div className="font-mono text-[10px] text-[var(--device-ink-muted)]">
-                {activeSeedEntry ? activeSeedEntry.description : "Пользовательский контекст 64 токена"}
+              <div className="font-sans text-[11px] leading-snug text-[var(--device-ink-muted)]">
+                {activeSeedEntry ? activeSeedEntry.description : "Пользовательский контекст 64 токена"} ·{" "}
+                <span>при τ=0 сеть берёт самый вероятный токен, при τ≈1 сэмплирует случайно.</span>
               </div>
               <button
                 type="button"

@@ -136,12 +136,13 @@ export function SandboxView({
   );
 
   const applyRational = (pVal: number, qVal: number, lenVal: number, radixVal: number) => {
-    const safeNum = Math.max(0, Math.floor(pVal) || 1);
-    const safeDen = Math.max(2, Math.floor(qVal) || 97);
+    const safeNum = Number.isFinite(pVal) ? Math.max(0, Math.floor(pVal)) : 1;
+    const safeDen = Number.isFinite(qVal) && qVal >= 2 ? Math.floor(qVal) : 97;
     const safeLen = Math.max(100, Math.min(20000, Math.floor(lenVal) || 2000));
     const res = generateRationalBrowser(safeNum, safeDen, safeLen, radixVal);
     setNum(safeNum);
     setDen(safeDen);
+    setLength(safeLen);
     setDigits(res.digits);
     setMask(null);
     setSeqRadix(radixVal);
@@ -273,6 +274,72 @@ export function SandboxView({
       setOnnxBusy(false);
       setOnnxProgress(null);
     }
+  };
+
+  const selectPresetSequence = (opts: {
+    nextDigits: number[];
+    nextMask: number[] | null;
+    nextRadix: number;
+    nextLabel: string;
+    note: string;
+  }) => {
+    setDigits(opts.nextDigits);
+    setMask(opts.nextMask);
+    setSeqRadix(opts.nextRadix);
+    setLabel(opts.nextLabel);
+    setPeriodInfo(null);
+    setServerResult(null);
+    setOnnxResult(null);
+    setOnnxError(null);
+    setStatusMsg(opts.note);
+  };
+
+  const downloadSandboxReport = () => {
+    const lines = [
+      `# Отчёт аудита Pi-Predictability-Lab`,
+      ``,
+      `- **Последовательность:** ${label}`,
+      `- **Длина:** ${digits.length} символов (base-${seqRadix})`,
+      `- **Энтропия Шеннона:** ${localStats.entropyBits.toFixed(4)} / ${localStats.shannonLimitBits.toFixed(4)} бит`,
+      `- **χ² p-value:** ${localStats.chi2PValue.toFixed(6)}`,
+      `- **Markov k=1 (браузер):** ${(localStats.markovK1Acc * 100).toFixed(2)}%`,
+      `- **Уникальных 2-грамм:** ${(localStats.uniqueK2Ratio * 100).toFixed(2)}%`,
+    ];
+    if (periodInfo?.period) {
+      lines.push(`- **Рациональный период:** L = ${periodInfo.period} (уникальное окно k ≥ ${periodInfo.minUniqueK ?? "?"})`);
+    }
+    if (mask) {
+      const trigN = mask.reduce((a, b) => a + b, 0);
+      lines.push(`- **Размеченных триггеров (mask=1):** ${trigN}`);
+    }
+    if (onnxResult) {
+      lines.push(
+        ``,
+        `## Browser ONNX (${onnxResult.modelKey})`,
+        `- **Окон проверено:** ${onnxResult.windowsScanned} за ${onnxResult.elapsedMs} мс`,
+        `- **Overall Accuracy:** ${(onnxResult.overallAcc * 100).toFixed(2)}%`,
+        `- **Топ-лаги внимания:** ${onnxResult.topLags
+          .slice(0, 4)
+          .map((l) => `t−${l.lag} (${(l.weight * 100).toFixed(1)}%)`)
+          .join(", ")}`
+      );
+    }
+    if (serverResult) {
+      lines.push(
+        ``,
+        `## GPU + PPM-C аудит`,
+        `- **Вердикт:** ${serverResult.verdict.hypothesis}`,
+        `- **LZMA:** ${serverResult.stats.lzma_bits_per_digit.toFixed(4)} бит/символ`,
+        `- **Вывод:** ${serverResult.verdict.summary_ru}`
+      );
+    }
+    const blob = new Blob([lines.join("\n") + "\n"], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `pi_lab_audit_${label.replace(/[^a-zA-Z0-9_-]+/g, "_").toLowerCase()}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const runServerAudit = async () => {
@@ -476,58 +543,60 @@ export function SandboxView({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setDigits(data.samples.true_pi.digits);
-                        setMask(null);
-                        setSeqRadix(10);
-                        setLabel("True π");
-                        setPeriodInfo(null);
-                        setServerResult(null);
-                      }}
+                      onClick={() =>
+                        selectPresetSequence({
+                          nextDigits: data.samples.true_pi.digits,
+                          nextMask: null,
+                          nextRadix: 10,
+                          nextLabel: "True π",
+                          note: "Загружен контрольный срез цифр π (2500 знаков, H₀)",
+                        })
+                      }
                       className="rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg)] px-3 py-2 text-left font-sans text-xs text-[var(--ink)] hover:border-[var(--sig-h1)]"
                     >
                       True π (H₀)
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        const champ = generateChampernowneBrowser(2000);
-                        setDigits(champ);
-                        setMask(null);
-                        setSeqRadix(10);
-                        setLabel("Champernowne");
-                        setPeriodInfo(null);
-                        setServerResult(null);
-                      }}
+                      onClick={() =>
+                        selectPresetSequence({
+                          nextDigits: generateChampernowneBrowser(2000),
+                          nextMask: null,
+                          nextRadix: 10,
+                          nextLabel: "Champernowne",
+                          note: "Сгенерирована константа Чамперноуна (2000 знаков, base-10)",
+                        })
+                      }
                       className="rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg)] px-3 py-2 text-left font-sans text-xs text-[var(--ink)] hover:border-[var(--sig-h1)]"
                     >
                       Champernowne
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        const ecf = generateECfBrowser(2000);
-                        setDigits(ecf);
-                        setMask(null);
-                        setSeqRadix(11);
-                        setLabel("e_cf");
-                        setPeriodInfo(null);
-                        setServerResult(null);
-                      }}
+                      onClick={() =>
+                        selectPresetSequence({
+                          nextDigits: generateECfBrowser(2000),
+                          nextMask: null,
+                          nextRadix: 11,
+                          nextLabel: "e_cf",
+                          note: "Сгенерирована цепная дробь e (2000 токенов, base-11)",
+                        })
+                      }
                       className="rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg)] px-3 py-2 text-left font-sans text-xs text-[var(--ink)] hover:border-[var(--sig-h1)]"
                     >
                       e_cf (цепная дробь)
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setDigits(data.samples.csprng_backdoor.digits);
-                        setMask(data.samples.csprng_backdoor.mask);
-                        setSeqRadix(10);
-                        setLabel("os.urandom + Backdoor");
-                        setPeriodInfo(null);
-                        setServerResult(null);
-                      }}
+                      onClick={() =>
+                        selectPresetSequence({
+                          nextDigits: data.samples.csprng_backdoor.digits,
+                          nextMask: data.samples.csprng_backdoor.mask,
+                          nextRadix: 10,
+                          nextLabel: "os.urandom + Backdoor",
+                          note: `Загружен тестовый срез os.urandom + Backdoor (${data.samples.csprng_backdoor.triggers.length} триггеров)`,
+                        })
+                      }
                       className="rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg)] px-3 py-2 text-left font-sans text-xs text-[var(--ink)] hover:border-[var(--sig-h1)]"
                     >
                       CSPRNG + Backdoor
@@ -632,6 +701,8 @@ export function SandboxView({
                   setPeriodInfo(null);
                   setServerResult(null);
                   setOnnxResult(null);
+                  setOnnxError(null);
+                  setStatusMsg(null);
                 }}
                 onSendToPiano={onSendToPiano}
                 onTrainBackdoorGpu={onTrainBackdoorGpu}
@@ -756,9 +827,17 @@ export function SandboxView({
                 <button
                   type="button"
                   onClick={() => onSendToPiano({ label, digits, mask })}
-                  className="rounded-[4px] border border-[var(--rule-strong)] bg-transparent px-3.5 py-2 font-sans text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--ink)]"
+                  className="rounded-[4px] border border-[var(--rule-strong)] bg-transparent px-3 py-2 font-sans text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--ink)]"
                 >
-                  Отправить в Пианино π
+                  В Пианино π
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadSandboxReport}
+                  title="Сохранить результаты аудита в Markdown"
+                  className="rounded-[4px] border border-[var(--rule-strong)] bg-transparent px-3 py-2 font-sans text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--ink)]"
+                >
+                  Скачать отчёт (.md)
                 </button>
                 <button
                   type="button"

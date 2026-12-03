@@ -12,12 +12,12 @@ interface PlotlyChartProps {
   height?: number;
 }
 
-type PlotlyModule = typeof import("plotly.js-cartesian-dist-min");
+type PlotlyModule = typeof import("plotly.js-dist-min");
 
 let plotlyPromise: Promise<PlotlyModule> | null = null;
 function loadPlotly(): Promise<PlotlyModule> {
   if (!plotlyPromise) {
-    plotlyPromise = import("plotly.js-cartesian-dist-min");
+    plotlyPromise = import("plotly.js-dist-min");
   }
   return plotlyPromise;
 }
