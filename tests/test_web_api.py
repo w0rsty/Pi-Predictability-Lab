@@ -46,6 +46,28 @@ def test_safe_math_rejects_bad_limits():
         evaluate_formula_digits("pi", length=1_000_000, radix=10)
     with pytest.raises(SafeMathError):
         evaluate_formula_digits("pi", length=120, radix=300)
+    with pytest.raises(SafeMathError):
+        evaluate_formula_digits("khinchin", length=3_000, radix=10)
+    with pytest.raises(SafeMathError):
+        evaluate_formula_digits("(-2)**0.5", length=120, radix=10)
+    with pytest.raises(SafeMathError):
+        evaluate_formula_digits("exp(1000)", length=120, radix=10)
+
+    # Проверка phi при высокой точности > 15 знаков (без застревания в 15 dps)
+    phi_long = evaluate_formula_digits("phi", length=150, radix=10)
+    assert "".join(map(str, phi_long[:25].tolist())) == "6180339887498948482045868"
+
+
+def test_ppm_hex_order8_no_overflow():
+    from src.baselines import PPMCompressor
+
+    rng = np.random.default_rng(7)
+    train_hex = rng.integers(0, 16, size=400, dtype=np.uint8)
+    test_hex = rng.integers(0, 16, size=100, dtype=np.uint8)
+    ppm = PPMCompressor(radix=16, max_order=8).fit(train_hex)
+    probs = ppm.predict_proba(test_hex, window_size=16)
+    assert probs.shape == (100 - 16, 16)
+    assert np.allclose(probs.sum(axis=-1), 1.0, atol=1e-5)
 
 
 def test_api_health_and_cors_pna():
@@ -263,6 +285,28 @@ def test_open_mode_without_lab_api_token(monkeypatch):
         )
         assert r.status_code == 200
 
+        # Кросс-доменный POST с внешнего Origin без LAB_API_TOKEN должен отклоняться
+        r_cross = client.post(
+            "/api/sandbox/generate",
+            headers={"Origin": "https://evil.example"},
+            json={"mode": "rational", "numerator": 1, "denominator": 7, "length": 150, "radix": 10},
+        )
+        assert r_cross.status_code == 401
+
+        # Невалидные значения mask должны возвращать 422
+        r_bad_mask = client.post(
+            "/api/sandbox/analyze",
+            json={
+                "name": "bad_mask",
+                "digits": [0, 1] * 60,
+                "mask": [2] * 120,
+                "radix": 2,
+                "run_ppm": False,
+                "run_models": False,
+            },
+        )
+        assert r_bad_mask.status_code == 422
+
 
 def test_protected_mode_rejects_missing_or_wrong_token(monkeypatch):
     monkeypatch.setenv("LAB_API_TOKEN", "itmo-secret-2026")
@@ -294,10 +338,19 @@ def test_protected_mode_accepts_valid_token(monkeypatch):
         assert h_ok["auth_required"] is True
         assert h_ok["auth_valid"] is True
 
+        r_ok = client.post(
+            "/api/sandbox/generate",
+            headers={"X-Lab-Token": "itmo-secret-2026"},
+            json={"mode": "rational", "numerator": 1, "denominator": 7, "length": 150, "radix": 10},
+        )
+        assert r_ok.status_code == 200
+        assert len(r_ok.json()["digits"]) == 150
+
 
 def test_mech_interp_xray_module_invariants():
     import numpy as np
     import torch
+
     from src.mech_interp_xray import analyze_xray_sample
     from src.models import DigitTransformer
 
@@ -329,7 +382,6 @@ def test_mech_interp_xray_module_invariants():
 
 
 def test_mech_interp_xray_endpoint_with_light_model(monkeypatch):
-    import torch
     from src.models import DigitTransformer
     from web.services.model_registry import LoadedModelEntry
 
@@ -356,11 +408,3 @@ def test_mech_interp_xray_endpoint_with_light_model(monkeypatch):
         assert j["dataset"] == "true_pi"
         assert len(j["logit_lens"]["stages"]) == 3
         assert len(j["trajectory_pca"]["points"]) == 24
-
-        r_ok = client.post(
-            "/api/sandbox/generate",
-            headers={"X-Lab-Token": "itmo-secret-2026"},
-            json={"mode": "rational", "numerator": 1, "denominator": 7, "length": 150, "radix": 10},
-        )
-        assert r_ok.status_code == 200
-        assert len(r_ok.json()["digits"]) == 150

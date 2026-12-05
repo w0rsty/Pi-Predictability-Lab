@@ -1,15 +1,19 @@
 # Lifespan-реестр обученных чекпойнтов из runs/ и единый Semaphore для GPU-запросов
 import asyncio
+import logging
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import torch
 
+from src.exp_utils import infer_cnn_norm_type_from_state_dict
 from src.models import build_model
 from src.trainer import remap_legacy_state_dict, resolve_device
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -43,10 +47,13 @@ def _load_ckpt(
     size_tier: str,
     device: torch.device,
 ) -> torch.nn.Module:
-    model = build_model(arch=arch, radix=radix, window_size=window_size, size_tier=size_tier)
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
     sd = ckpt["model_state_dict"] if isinstance(ckpt, dict) and "model_state_dict" in ckpt else ckpt
     remapped, _ = remap_legacy_state_dict(sd)
+    extra_kwargs: dict[str, Any] = {}
+    if arch.lower().strip() == "cnn":
+        extra_kwargs["norm_type"] = infer_cnn_norm_type_from_state_dict(remapped)
+    model = build_model(arch=arch, radix=radix, window_size=window_size, size_tier=size_tier, **extra_kwargs)
     model.load_state_dict(remapped)
     model = model.to(device).eval()
     for p in model.parameters():
@@ -62,6 +69,7 @@ class ModelRegistry:
         self.runs_dir = root_dir / "runs"
         self.device = resolve_device("cuda")
         self.gpu_semaphore = asyncio.Semaphore(1)
+        self.gpu_thread_lock = threading.Lock()
         self.models: dict[str, LoadedModelEntry] = {}
         self.ppm_cache: dict[str, Any] = {}
         self.gpu_name = (
@@ -127,7 +135,8 @@ class ModelRegistry:
                     checkpoint_path=path,
                     model=model,
                 )
-            except Exception:
+            except Exception as exc:
+                logger.warning("Не удалось загрузить чекпойнт %s (%s): %s", key, path, exc)
                 continue
 
     def clear(self) -> None:

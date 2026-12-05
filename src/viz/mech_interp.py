@@ -165,7 +165,7 @@ def plot_exp5_head_ablation_heatmap(ablation_df: pd.DataFrame, summary_dir: Path
 
         fig.add_trace(
             go.Heatmap(
-                z=z_mat, x=[f"H{h}" for h in range(n_heads)], y=[f"Layer {l}" for l in range(n_layers)],
+                z=z_mat, x=[f"H{h}" for h in range(n_heads)], y=[f"Layer {layer_i}" for layer_i in range(n_layers)],
                 text=text_mat, texttemplate="%{text}", textfont={"size": 11}, colorscale="Inferno",
                 zmin=0.0, zmax=max_drop, showscale=(idx == 2),
                 colorbar={"title": "Падение Acc (п.п.)", "len": 0.85} if idx == 2 else None,

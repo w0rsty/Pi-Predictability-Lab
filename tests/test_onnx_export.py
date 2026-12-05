@@ -120,5 +120,5 @@ def test_sandbox_dream_endpoint_and_validation(monkeypatch):
         j_ch = r_ch.json()
         assert len(j_ch["generated_tokens"]) == 60
         truth = champ_seed["ground_truth"][:60]
-        acc = sum(1 for a, b in zip(j_ch["generated_tokens"], truth) if a == b) / 60.0
+        acc = sum(1 for a, b in zip(j_ch["generated_tokens"], truth, strict=True) if a == b) / 60.0
         assert acc > 0.85

@@ -127,7 +127,7 @@ export function MechInterpView({
   onAblateGpu,
   onInspectXrayGpu,
 }: MechInterpViewProps) {
-  const c = getPlotlyColors(theme);
+  const c = useMemo(() => getPlotlyColors(theme), [theme]);
 
   // 1. Состояние пульта абляции 3×4
   const [ablationDataset, setAblationDataset] = useState<string>("e_cf");
@@ -141,6 +141,7 @@ export function MechInterpView({
   const [gpuResult, setGpuResult] = useState<AblationResponse | null>(null);
   const [gpuError, setGpuError] = useState<string | null>(null);
   const [isRunningGpu, setIsRunningGpu] = useState(false);
+  const ablationReqIdRef = useRef(0);
 
   const activeDsConfig =
     ABLATION_DATASETS.find((d) => d.id === ablationDataset) ?? ABLATION_DATASETS[0];
@@ -166,6 +167,7 @@ export function MechInterpView({
 
   const runLiveAblation = async (nextDisabled: Set<string>, dataset: string) => {
     if (!isGpuConnected) return;
+    const reqId = ++ablationReqIdRef.current;
     setIsRunningGpu(true);
     setGpuError(null);
     try {
@@ -178,11 +180,15 @@ export function MechInterpView({
         ablate_heads: pairs,
         max_windows: 2048,
       });
+      if (reqId !== ablationReqIdRef.current) return;
       setGpuResult(res);
     } catch (err) {
+      if (reqId !== ablationReqIdRef.current) return;
       setGpuError(err instanceof Error ? err.message : "Ошибка GPU-абляции");
     } finally {
-      setIsRunningGpu(false);
+      if (reqId === ablationReqIdRef.current) {
+        setIsRunningGpu(false);
+      }
     }
   };
 
@@ -207,22 +213,26 @@ export function MechInterpView({
   };
 
   const handleDatasetChange = (dsId: string) => {
+    ablationReqIdRef.current += 1;
     const cfg = ABLATION_DATASETS.find((d) => d.id === dsId) ?? ABLATION_DATASETS[0];
     setAblationDataset(dsId);
     setAblationSubset(cfg.subsets[0].id);
     setDisabledHeads(new Set());
     setGpuResult(null);
     setGpuError(null);
+    setIsRunningGpu(false);
     setFocusedHead(cfg.defaultHead);
   };
 
   const resetHeads = () => {
+    ablationReqIdRef.current += 1;
     if (toggleSound && disabledHeads.size > 0) {
       playToggleClick(true);
     }
     setDisabledHeads(new Set());
     setGpuResult(null);
     setGpuError(null);
+    setIsRunningGpu(false);
     if (isGpuConnected) {
       void runLiveAblation(new Set(), ablationDataset);
     }
@@ -306,17 +316,17 @@ export function MechInterpView({
         <div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
           <div>
             <span className="desk-kicker text-[var(--sig-h1)]">
-              Эксперимент 5 · Вскрываем «чёрный ящик» нейросети
+              ЭКСПЕРИМЕНТ 5 · МЕХАНИСТИЧЕСКАЯ ИНТЕРПРЕТИРУЕМОСТЬ
             </span>
-            <h1 className="mt-1 font-serif text-3xl font-medium tracking-tight text-[var(--ink)] sm:text-4xl">
-              Как нейросеть решает задачи изнутри (Мехинтерп)
+            <h1 className="mt-1 font-sans text-3xl font-semibold tracking-tight text-[var(--ink)] sm:text-4xl">
+              Внутренняя механика трансформера
             </h1>
             <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[var(--ink-2)]">
               Высокая точность на тесте ещё не объясняет, <strong className="font-medium text-[var(--ink)]">как</strong> модель получила ответ.
-              Ниже собраны четыре прибора, которые позволяют заглянуть внутрь обученного{" "}
-              <code className="font-mono text-[var(--ink)]">DigitTransformer</code>: выключить его отдельные модули,
-              отследить поиск скрытой закладки в <code className="font-mono text-[var(--ink)]">os.urandom</code>,
-              посмотреть карту цифр и проследить рождение ответа по слоям.
+              Ниже собраны четыре прибора для разбора обученного{" "}
+              <code className="font-mono text-[var(--ink)]">DigitTransformer</code>: по-головая абляция внимания,
+              осциллограф поиска закладки в <code className="font-mono text-[var(--ink)]">os.urandom</code>,
+              геометрия цифр в PCA и послойное формирование прогноза.
             </p>
           </div>
           <div className="font-sans text-xs text-[var(--ink-muted)] md:text-right">
@@ -348,7 +358,7 @@ export function MechInterpView({
       <section id="mech-ablation" className="space-y-4 scroll-mt-20">
         <div className="grid gap-4 lg:grid-cols-12 lg:items-end">
           <div className="lg:col-span-8">
-            <h2 className="font-serif text-2xl font-medium text-[var(--ink)]">
+            <h2 className="font-sans text-2xl font-semibold tracking-tight text-[var(--ink)]">
               1. Пульт отключения голов внимания (Причинная абляция)
             </h2>
             <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-2)]">
@@ -375,7 +385,7 @@ export function MechInterpView({
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--device-rule)] px-5 py-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="font-serif text-lg font-medium text-[var(--device-ink)]">
+                <span className="font-sans text-lg font-semibold tracking-tight text-[var(--device-ink)]">
                   Матрица переключателей 3 слоёв × 4 головы
                 </span>
                 <button
@@ -436,7 +446,11 @@ export function MechInterpView({
                   <button
                     key={sub.id}
                     type="button"
-                    onClick={() => setAblationSubset(sub.id)}
+                    onClick={() => {
+                      setAblationSubset(sub.id);
+                      setGpuResult(null);
+                      setGpuError(null);
+                    }}
                     className={`rounded-[3px] border px-2 py-0.5 font-mono text-[10px] transition-colors ${
                       active
                         ? "border-[var(--dev-signal)]/75 bg-[#DF6244]/15 text-[var(--device-ink)]"
@@ -684,7 +698,7 @@ export function MechInterpView({
       {/* БЛОК 2: КРИПТО-ОСЦИЛЛОГРАФ С ПОНЯТНЫМ ОБЪЯСНЕНИЕМ */}
       <section id="mech-backdoor" className="space-y-4 border-t border-[var(--rule)] pt-10 scroll-mt-20">
         <div className="max-w-4xl space-y-1.5">
-          <h2 className="font-serif text-2xl font-medium text-[var(--ink)]">
+          <h2 className="font-sans text-2xl font-semibold tracking-tight text-[var(--ink)]">
             2. Как нейросеть находит скрытую закладку в криптографическом шуме
           </h2>
           <p className="text-sm leading-relaxed text-[var(--ink-2)]">
@@ -701,7 +715,7 @@ export function MechInterpView({
         <div className="hardware-device p-5 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--device-rule)] pb-4">
           <div>
-            <h3 className="font-serif text-lg font-medium text-[var(--device-ink)]">
+            <h3 className="font-sans text-lg font-semibold tracking-tight text-[var(--device-ink)]">
               Осциллограф закладки: куда смотрит голова {cryptoAttn.focus_head_label}
             </h3>
             <p className="mt-1 text-xs text-[var(--device-ink-2)]">
@@ -961,14 +975,16 @@ export function MechInterpView({
         <div className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--rule)] pb-3">
             <div>
-              <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
+              <h2 className="font-sans text-xl font-semibold tracking-tight text-[var(--ink)]">
                 3а. Карта цифр 0..9 внутри сети («арифметические часы»)
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">
-                Каждой цифре в модели соответствует числовой вектор (эмбеддинг). Если модель поняла смысл
-                порядка и счёта (как на <code className="font-mono text-[var(--ink)]">1/999983</code> или{" "}
-                <code className="font-mono text-[var(--ink)]">e_cf</code>), соседние цифры 0→1→2...→8 располагаются
-                близко по дуге, а на <code className="font-mono text-[var(--ink)]">true_pi</code> точки разбросаны случайно.
+                Каждой цифре в модели соответствует числовой вектор (эмбеддинг). После 5-сидовой калибровки
+                и поправки Холма статистически значимое кольцо подтверждается на{" "}
+                <code className="font-mono text-[var(--ink)]">1/999983</code> (p_holm = 0.0006), на{" "}
+                <code className="font-mono text-[var(--ink)]">champernowne</code> и{" "}
+                <code className="font-mono text-[var(--ink)]">e_cf</code> заметны лишь номинальные сдвиги
+                (p_raw &lt; 0.03), а на <code className="font-mono text-[var(--ink)]">true_pi</code> точки случайны.
               </p>
               <div className="mt-1 font-sans text-[11px] text-[var(--ink-muted)]">
                 Перестановочный тест (10,000 проверок) · d_model = {embEntry.d_model}
@@ -1051,7 +1067,7 @@ export function MechInterpView({
 
         <div className="space-y-4">
           <div className="border-b border-[var(--rule)] pb-3">
-            <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
+            <h2 className="font-sans text-xl font-semibold tracking-tight text-[var(--ink)]">
               3б. Линейное зондирование памяти (GRU против Transformer)
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">
@@ -1059,9 +1075,10 @@ export function MechInterpView({
               <strong className="font-medium text-[var(--ink)]">обученную сеть</strong> с точно такой же{" "}
               <strong className="font-medium text-[var(--ink)]">необученной (контроль)</strong>.
               Простые фазы <code className="font-mono text-[var(--ink)]">e_cf_phase</code> и{" "}
-              <code className="font-mono text-[var(--ink)]">rat97_phase</code> разделимы уже до обучения,
-              поэтому важен редкий перенос разряда <code className="font-mono text-[var(--ink)]">champ_carry</code>{" "}
-              (98.44% у GRU).
+              <code className="font-mono text-[var(--ink)]">rat97_phase</code> разделимы уже по входному{" "}
+              <code className="font-mono text-[var(--ink)]">RawOneHot</code> (100%), поэтому важны позиция{" "}
+              <code className="font-mono text-[var(--ink)]">champ_pos</code> (86.93% у GRU) и перенос{" "}
+              <code className="font-mono text-[var(--ink)]">champ_carry</code> (98.44% Balanced Acc).
             </p>
           </div>
 

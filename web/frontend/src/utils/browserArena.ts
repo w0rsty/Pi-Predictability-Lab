@@ -12,6 +12,7 @@ import {
   generateRationalBrowser,
 } from "./browserMath";
 import { inferSingleWindow, type OnnxModelKey } from "./onnxEngine";
+import { predictBrowserPpmProbs } from "./ppmBrowser";
 
 const BLIND_POOL: ArenaDatasetId[] = [
   "true_pi",
@@ -19,41 +20,6 @@ const BLIND_POOL: ArenaDatasetId[] = [
   "champernowne",
   "csprng_backdoor",
 ];
-
-function computeBrowserSuffixPpmProbs(
-  history: number[],
-  radix: number,
-  maxOrder = 6
-): number[] {
-  const n = history.length;
-  for (let order = Math.min(maxOrder, n); order >= 1; order--) {
-    const suffix = history.slice(n - order);
-    const counts = new Array<number>(radix).fill(0);
-    let total = 0;
-    for (let i = 0; i + order < n; i++) {
-      let match = true;
-      for (let j = 0; j < order; j++) {
-        if (history[i + j] !== suffix[j]) {
-          match = false;
-          break;
-        }
-      }
-      if (match) {
-        const nextTok = history[i + order];
-        if (nextTok >= 0 && nextTok < radix) {
-          counts[nextTok] += 1;
-          total += 1;
-        }
-      }
-    }
-    if (total > 0) {
-      // Простое аддитивное сглаживание (Jeffrey/Laplace fallback) по найденным суффиксам
-      const denom = total + 0.5 * radix;
-      return counts.map((c) => (c + 0.5) / denom);
-    }
-  }
-  return new Array<number>(radix).fill(1 / radix);
-}
 
 function argmax(arr: number[]): number {
   let best = 0;
@@ -101,6 +67,18 @@ export async function generateBrowserOnnxArenaSession(
     mask = new Array(seq.length).fill(0);
     onnxKey = "e_cf";
   } else if (trueDataset === "rational_1_97") {
+    if (bank?.datasets.rational_1_97?.rounds.length) {
+      const pool = [...bank.datasets.rational_1_97.rounds];
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      return {
+        rounds: pool.slice(0, Math.min(nRounds, pool.length)),
+        trueDataset: "rational_1_97",
+        radix: bank.datasets.rational_1_97.radix ?? 10,
+      };
+    }
     seq = generateRationalBrowser(1, 97, 1600, 10).digits;
     mask = new Array(seq.length).fill(0);
     onnxKey = "true_pi";
@@ -180,7 +158,7 @@ export async function generateBrowserOnnxArenaSession(
     const onnxRes = await inferSingleWindow(onnxKey, context);
     const tBits = -Math.log2(Math.max(onnxRes.probs[target] ?? 1e-12, 1e-12));
 
-    const ppmProbs = computeBrowserSuffixPpmProbs(seq.slice(0, pos), radix, 6);
+    const ppmProbs = predictBrowserPpmProbs(seq.slice(0, pos), radix, 6);
     const ppmPred = argmax(ppmProbs);
     const ppmBits = -Math.log2(Math.max(ppmProbs[target] ?? 1e-12, 1e-12));
 

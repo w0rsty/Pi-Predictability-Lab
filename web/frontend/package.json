@@ -4,18 +4,17 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "copy-ort": "mkdir -p public/ort && cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs public/ort/",
+    "copy-ort": "node -e \"const fs=require('fs');fs.mkdirSync('public/ort',{recursive:true});for(const f of ['ort-wasm-simd-threaded.wasm','ort-wasm-simd-threaded.mjs'])fs.copyFileSync('node_modules/onnxruntime-web/dist/'+f,'public/ort/'+f);\"",
     "postinstall": "npm run copy-ort",
     "dev": "npm run copy-ort && vite",
     "prebuild": "npm run copy-ort",
-    "build": "tsc -b && vite build",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
     "animejs": "^5.0.0",
     "katex": "^0.16.21",
     "lucide-react": "^1.0.0",
-    "motion": "^12.0.0",
     "onnxruntime-web": "^1.31.1",
     "plotly.js-dist-min": "^4.3.1",
     "react": "^19.0.0",

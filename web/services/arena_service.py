@@ -11,7 +11,7 @@ from src.baselines import PPMCompressor
 from src.data_generator import get_or_create_dataset, load_config
 from src.dataset import split_sequence_chronologically
 from src.models import DigitTransformer
-from web.services.model_registry import ModelRegistry, ROOT_DIR
+from web.services.model_registry import ROOT_DIR, ModelRegistry
 
 ARENA_DATASETS = ("true_pi", "csprng_backdoor", "champernowne", "e_cf", "rational_1_97")
 BLIND_AUDIT_POOL = ("true_pi", "rational_1_97", "champernowne", "csprng_backdoor")

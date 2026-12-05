@@ -74,7 +74,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
         "Условная кросс-энтропия H(P_true, P_θ) в битах на токен. Позволяет напрямую сравнивать нейросети и суффиксный компрессор PPM-C даже при разных основаниях счисления (Base-2, Base-10, Base-11, Base-16).",
     },
     formula: "bits/symbol = CrossEntropy(nats) / ln(2)",
-    projectEvidence: "Base-10 предел: 3.3219 бит; на 1/97 модели уходят в 0.0003 бит.",
+    projectEvidence: "Base-10 предел: 3.3219 бит; на 1/97 модели уходят в 0.0000–0.0003 бит.",
     targetTab: "atlas",
     scrollY: 160,
     targetLabel: "Атлас: сравнение в битах",
@@ -465,7 +465,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
       research:
         "Наглядное разделение BBP-вычислимости (кратность сложного алгоритма O(n log n)) и статистической предсказуемости: позитивный контроль coord_ctrl_hex доказал обучаемость тех же 20-битных сетей.",
     },
-    projectEvidence: "coord_ctrl_hex: MLP 100.0%, TF 25.0%; pi_base16: 6.26% / 6.20% (шанс).",
+    projectEvidence: "coord_ctrl_hex: MLP 100.0% (3-way XOR); coord_ctrl_mod10: MLP/TF ~20.0%; pi_base16: 6.27% / 6.26% (шанс).",
     targetTab: "overview",
     scrollY: 200,
     targetLabel: "Итоги BBP-контроля на главной",
@@ -667,10 +667,10 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
       school:
         "В случайном блуждании из N шагов точка в среднем уходит от старта на расстояние порядка √N (диффузия). У периодической дроби траектория зацикливается в многоугольник или уходит по прямой.",
       research:
-        "Визуализация в Dream Lab: сравнивает смещение R_N истинного продолжения, авторегрессионного сна модели и теоретического √N, мгновенно выявляя коллапс модели в циклы на true_pi при температуре τ = 0.",
+        "Визуализация в Rollout: сравнивает смещение R_N истинного продолжения, автогенерации модели и теоретического √N, мгновенно выявляя коллапс модели в циклы на true_pi при температуре τ = 0.",
     },
     formula: "Δx = cos(2π·d/K), Δy = sin(2π·d/K), R_rand ≈ √N",
-    projectEvidence: "Встроенный осциллограф DualDreamWalkCanvas в Песочница → Сны.",
+    projectEvidence: "Встроенный осциллограф DualDreamWalkCanvas в Песочница → Автогенерация (Rollout).",
     targetTab: "sandbox",
     scrollY: 380,
     targetLabel: "Открыть 2D Walk (Dream Lab)",
@@ -850,7 +850,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
       research:
         "Лапласово сглаженные переходные таблицы порядков k ∈ {1, 2, 3}. На pi_cf задаёт точный потолок 69.32% (1.5978 бит), который нейросети не превосходят — доказывая отсутствие дальнего сигнала в pi_cf.",
     },
-    projectEvidence: "На 1/999983 цепи k≤3 дают лишь 7.08%, тогда как LightGBM (L=64) берёт 98.99%.",
+    projectEvidence: "На 1/999983 цепи k=1..3 дают 7.08–9.55% (при k=3: 7.08%), тогда как LightGBM (L=64) берёт 98.99%.",
     targetTab: "atlas",
     scrollY: 160,
     targetLabel: "Бейзлайны в Атласе",

@@ -51,7 +51,7 @@ export function TransformerXRayPanel({
   onOpenGpuModal,
   onInspectXrayGpu,
 }: TransformerXRayPanelProps) {
-  const c = getPlotlyColors(theme);
+  const c = useMemo(() => getPlotlyColors(theme), [theme]);
   const presetBundle = data.exp5_mech_interp.xray_presets;
   const presetOrder = presetBundle?.order ?? [];
 
@@ -61,6 +61,7 @@ export function TransformerXRayPanel({
   const [liveEntry, setLiveEntry] = useState<MechInterpXRayEntry | null>(null);
   const [liveLoading, setLiveLoading] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const xrayReqIdRef = useRef(0);
 
   const [attrMode, setAttrMode] = useState<AttributionMode>("grad_saliency");
   const [attrView, setAttrView] = useState<"strip" | "matrix">("strip");
@@ -134,6 +135,7 @@ export function TransformerXRayPanel({
       onOpenGpuModal();
       return;
     }
+    const reqId = ++xrayReqIdRef.current;
     setLiveLoading(true);
     setLiveError(null);
     try {
@@ -147,18 +149,24 @@ export function TransformerXRayPanel({
         focus_layer: opts.layer !== undefined ? opts.layer : focusLayer,
         focus_head: opts.head !== undefined ? opts.head : focusHead,
       });
+      if (reqId !== xrayReqIdRef.current) return;
       setLiveEntry(res);
     } catch (err) {
+      if (reqId !== xrayReqIdRef.current) return;
       setLiveError(err instanceof Error ? err.message : "Ошибка GPU X-Ray");
     } finally {
-      setLiveLoading(false);
+      if (reqId === xrayReqIdRef.current) {
+        setLiveLoading(false);
+      }
     }
   };
 
   const handleSelectPreset = (id: string) => {
+    xrayReqIdRef.current += 1;
     setSelectedId(id);
     setLiveEntry(null);
     setLiveError(null);
+    setLiveLoading(false);
     setFocusHead(null);
   };
 
@@ -214,7 +222,7 @@ export function TransformerXRayPanel({
           <span className="desk-kicker text-[var(--sig-h1)]">
             Послойный рентген Трансформера (Logit Lens · Атрибуция · 3D-траектория)
           </span>
-          <h2 className="mt-1 font-serif text-xl font-medium text-[var(--ink)]">
+          <h2 className="mt-1 font-sans text-xl font-semibold tracking-tight text-[var(--ink)]">
             Как решение рождается от слоя к слою и движется в пространстве состояний
           </h2>
           <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[var(--ink-2)]">
@@ -307,7 +315,7 @@ export function TransformerXRayPanel({
       <div className="grid grid-cols-1 gap-8 border-t border-[var(--rule)] pt-6 lg:grid-cols-12">
         <div className="space-y-3 lg:col-span-7">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="font-serif text-lg font-medium text-[var(--ink)]">
+            <h3 className="font-sans text-lg font-semibold tracking-tight text-[var(--ink)]">
               1. Logit Lens: эволюция вероятностей по слоям
             </h3>
             <span className="font-mono text-xs text-[var(--ink-2)]">
@@ -357,7 +365,7 @@ export function TransformerXRayPanel({
 
         <div className="flex flex-col justify-between space-y-4 lg:col-span-5">
           <div>
-            <h3 className="font-serif text-lg font-medium text-[var(--ink)]">
+            <h3 className="font-sans text-lg font-semibold tracking-tight text-[var(--ink)]">
               Падение энтропии H по глубине сети
             </h3>
             <p className="mt-1 text-xs text-[var(--ink-2)]">
@@ -447,7 +455,7 @@ export function TransformerXRayPanel({
       <div className="space-y-4 border-t border-[var(--rule)] pt-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-serif text-lg font-medium text-[var(--ink)]">
+            <h3 className="font-sans text-lg font-semibold tracking-tight text-[var(--ink)]">
               2. Подсветка влияния токенов в окне (L = {attr.window_size})
             </h3>
             <p className="mt-0.5 text-xs text-[var(--ink-2)]">
@@ -701,7 +709,7 @@ export function TransformerXRayPanel({
       <div className="space-y-4 border-t border-[var(--rule)] pt-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-serif text-lg font-medium text-[var(--ink)]">
+            <h3 className="font-sans text-lg font-semibold tracking-tight text-[var(--ink)]">
               3. 3D PCA траектория скрытых состояний по шагам времени
             </h3>
             <p className="mt-0.5 text-xs text-[var(--ink-2)]">

@@ -3,102 +3,103 @@
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 @theme {
-  --font-serif: "Literata", Georgia, "Times New Roman", serif;
   --font-display: "Golos Text", system-ui, sans-serif;
   --font-sans: "Golos Text", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Тема по умолчанию: Archival Desk (тёплая архивная бумага + настольные приборы из антрацита) */
+html[data-presentation="true"] {
+  font-size: 112.5%;
+}
+
+/* Тема по умолчанию: Field Desk (нейтральный чертёжный лист + матовые приборы антрацита) */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f4f0e8;
-  --bg-alt: #ebe5d9;
-  --bg-hover: rgba(24, 22, 20, 0.035);
-  --ink: #181614;
-  --ink-2: #56514a;
-  --ink-muted: #7c756c;
-  --rule: rgba(24, 22, 20, 0.12);
-  --rule-strong: rgba(24, 22, 20, 0.25);
+  --bg: #f3f2ee;
+  --bg-alt: #eae8e1;
+  --bg-hover: rgba(20, 20, 19, 0.04);
+  --ink: #141413;
+  --ink-2: #4e4c47;
+  --ink-muted: #76726a;
+  --rule: rgba(20, 20, 19, 0.11);
+  --rule-strong: rgba(20, 20, 19, 0.24);
 
-  /* Физические приборы на столе */
-  --device-bg: #1b1a18;
-  --device-elevated: #252320;
-  --device-well: #121110;
-  --device-ink: #efe9de;
-  --device-ink-2: #b4aba0;
-  --device-ink-muted: #847c72;
-  --device-rule: rgba(239, 233, 222, 0.11);
-  --device-rule-strong: rgba(239, 233, 222, 0.24);
+  /* Физические приборы на стенде */
+  --device-bg: #181716;
+  --device-elevated: #22211f;
+  --device-well: #100f0e;
+  --device-ink: #f0ede6;
+  --device-ink-2: #b4afa5;
+  --device-ink-muted: #827c72;
+  --device-rule: rgba(240, 237, 230, 0.11);
+  --device-rule-strong: rgba(240, 237, 230, 0.24);
   --device-shadow:
-    0 18px 40px -18px rgba(24, 22, 20, 0.28),
-    0 2px 6px rgba(24, 22, 20, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --well-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.6);
+    0 18px 40px -20px rgba(20, 20, 19, 0.26),
+    0 2px 6px rgba(20, 20, 19, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --well-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.62);
 
   /* Научная картографическая палитра данных */
-  --sig-h0: #235a63;
-  --sig-h1: #bf4328;
-  --sig-ochre: #b8862d;
-  --sig-gpu: #2f7a4d;
-  --sig-noise: #8c857b;
+  --sig-h0: #1f5c66;
+  --sig-h1: #c84426;
+  --sig-ochre: #b58228;
+  --sig-gpu: #2b7a4b;
+  --sig-noise: #858077;
 
   /* Сигналы внутри тёмного прибора */
-  --dev-signal: #df6244;
-  --dev-h0: #5e9ea8;
+  --dev-signal: #e0583a;
+  --dev-h0: #5ea3ae;
   --dev-ochre: #d4a148;
-  --dev-led-on: #4d9e6d;
-  --dev-led-off: #df6244;
+  --dev-led-on: #4ca16e;
+  --dev-led-off: #e0583a;
 
-  --grid-line: rgba(24, 22, 20, 0.055);
-  --grain-opacity: 0.032;
-  --sb-thumb: #c4bcb0;
-  --sb-track: #f4f0e8;
+  --grid-line: rgba(20, 20, 19, 0.05);
+  --sb-thumb: #c2beb4;
+  --sb-track: #f3f2ee;
 }
 
-/* Тёмная тема: Warm Basalt (тёплый сланец одной температуры) */
+/* Тёмная тема: Dark Workbench (графитовый стенд) */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #151412;
-  --bg-alt: #1c1a17;
-  --bg-hover: rgba(234, 228, 218, 0.035);
-  --ink: #eae4da;
-  --ink-2: #9c9488;
-  --ink-muted: #787066;
-  --rule: rgba(234, 228, 218, 0.11);
-  --rule-strong: rgba(234, 228, 218, 0.24);
+  --bg: #131312;
+  --bg-alt: #1b1a18;
+  --bg-hover: rgba(238, 235, 228, 0.04);
+  --ink: #eeebe4;
+  --ink-2: #a09a90;
+  --ink-muted: #787268;
+  --rule: rgba(238, 235, 228, 0.11);
+  --rule-strong: rgba(238, 235, 228, 0.24);
 
-  --device-bg: #0e0d0c;
-  --device-elevated: #181614;
-  --device-well: #080707;
-  --device-ink: #eae4da;
-  --device-ink-2: #a59d91;
-  --device-ink-muted: #736b61;
-  --device-rule: rgba(234, 228, 218, 0.10);
-  --device-rule-strong: rgba(234, 228, 218, 0.22);
+  --device-bg: #0c0c0b;
+  --device-elevated: #171615;
+  --device-well: #070706;
+  --device-ink: #eeebe4;
+  --device-ink-2: #a6a095;
+  --device-ink-muted: #756f65;
+  --device-rule: rgba(238, 235, 228, 0.10);
+  --device-rule-strong: rgba(238, 235, 228, 0.22);
   --device-shadow:
     0 20px 44px -18px rgba(0, 0, 0, 0.72),
     0 2px 6px rgba(0, 0, 0, 0.35),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --well-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.75);
 
-  --sig-h0: #5e9ea8;
-  --sig-h1: #df6244;
+  --sig-h0: #5ea3ae;
+  --sig-h1: #e0583a;
   --sig-ochre: #d4a148;
-  --sig-gpu: #4d9e6d;
-  --sig-noise: #787066;
+  --sig-gpu: #4ca16e;
+  --sig-noise: #787268;
 
-  --dev-signal: #df6244;
-  --dev-h0: #5e9ea8;
+  --dev-signal: #e0583a;
+  --dev-h0: #5ea3ae;
   --dev-ochre: #d4a148;
-  --dev-led-on: #4d9e6d;
-  --dev-led-off: #df6244;
+  --dev-led-on: #4ca16e;
+  --dev-led-off: #e0583a;
 
-  --grid-line: rgba(234, 228, 218, 0.045);
-  --grain-opacity: 0.03;
-  --sb-thumb: #3c3832;
-  --sb-track: #151412;
+  --grid-line: rgba(238, 235, 228, 0.045);
+  --sb-thumb: #3c3934;
+  --sb-track: #131312;
 }
 
 html {
@@ -117,7 +118,7 @@ body {
   min-height: 100vh;
   background-color: var(--bg);
   color: var(--ink);
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: background-color 180ms ease, color 180ms ease;
 }
 
@@ -217,34 +218,17 @@ input[type="number"] {
   box-shadow: var(--well-shadow);
 }
 
-/* Миллиметровка водяного знака */
-.swiss-grid-bg {
-  background-image:
-    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-  background-size: 48px 48px;
-}
-
 .tape-edge-fade {
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 8%, black 92%, transparent 100%);
   mask-image: linear-gradient(90deg, transparent 0%, black 8%, black 92%, transparent 100%);
 }
 
-/* Бумажная и сланцевая микрофактура */
-.paper-grain-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  pointer-events: none;
-  opacity: var(--grain-opacity);
-  mix-blend-mode: multiply;
-  background-repeat: repeat;
-  background-size: 180px 180px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
-}
-
-:root[data-theme="dark"] .paper-grain-overlay {
-  mix-blend-mode: overlay;
+.desk-kicker {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 /* Академическая таблица в стиле booktabs (только горизонтальные линии) */
@@ -322,6 +306,27 @@ input[type="range"].instrument-slider::-moz-range-thumb {
   background: var(--device-ink);
   border: 1px solid var(--device-bg);
   cursor: pointer;
+}
+
+/* Тактильные кнопки стенда и приборов */
+.btn-tactile {
+  transition: transform 90ms ease, border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+  box-shadow: 0 2px 0 rgba(20, 20, 19, 0.08);
+}
+
+.btn-tactile:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(20, 20, 19, 0.06);
+}
+
+.btn-device {
+  transition: transform 90ms ease, border-color 140ms ease, background-color 140ms ease, opacity 140ms ease;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.btn-device:active {
+  transform: translateY(1px);
+  box-shadow: 0 0 0 rgba(0, 0, 0, 0.35);
 }
 
 .lab-table-wrapper {

@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { LabData, ThemeMode } from "../../types/lab";
 import { animateStaggerReveal, animateTabEnter } from "../../utils/animeMotion";
 import { getPlotlyColors } from "../../utils/plotlyTheme";
-import { CornerReticles } from "../ui/CornerReticles";
 import { PlotlyChart } from "../ui/PlotlyChart";
+import { LeakageSimulator } from "../widgets/LeakageSimulator";
 
 export type AtlasSubTab = "exp1" | "exp2" | "exp3" | "exp4" | "leakage";
 
@@ -11,6 +11,7 @@ interface AtlasViewProps {
   data: LabData;
   theme: ThemeMode;
   requestedSubTab?: { subTab: AtlasSubTab; nonce: number };
+  onSubTabChange?: (subTab: AtlasSubTab) => void;
 }
 
 const SHORT_DS: Record<string, string> = {
@@ -28,9 +29,8 @@ const SHORT_MODEL: Record<string, string> = {
   GRU: "GRU",
 };
 
-export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
+export function AtlasView({ data, theme, requestedSubTab, onSubTabChange }: AtlasViewProps) {
   const [subTab, setSubTab] = useState<AtlasSubTab>(requestedSubTab?.subTab ?? "exp1");
-  const [leakageMode, setLeakageMode] = useState<"shuffle" | "chronological">("shuffle");
   const c = getPlotlyColors(theme);
   const subTabBodyRef = useRef<HTMLDivElement>(null);
 
@@ -66,7 +66,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
     { id: "exp2", label: "Девять последовательностей" },
     { id: "exp3", label: "Базы 2 / 10 / 16" },
     { id: "exp4", label: "Скейлинг и запоминание" },
-    { id: "leakage", label: "Демо утечки данных" },
+    { id: "leakage", label: "Утечка shuffle=True" },
   ];
 
   const exp1Labels = useMemo(
@@ -129,11 +129,11 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
   return (
     <div className="space-y-8 pb-20">
       <div className="grid gap-3 border-b border-[var(--rule)] pb-5 md:grid-cols-[1fr_auto] md:items-end">
-        <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--ink)] sm:text-4xl">
-          Атлас экспериментов: от базового контроля к скейлингу и утечкам
+        <h1 className="font-sans text-3xl font-semibold tracking-tight text-[var(--ink)] sm:text-4xl">
+          Атлас экспериментов: контроль, константы и скейлинг
         </h1>
-        <div className="font-sans text-xs text-[var(--ink-muted)]">
-          Эксперименты 1–4 · Хронологический срез 80/10/10
+        <div className="font-mono text-xs text-[var(--ink-muted)]">
+          Exp 1–4 · Хронологический срез 80/10/10
         </div>
       </div>
 
@@ -146,7 +146,10 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
               key={t.id}
               type="button"
               data-testid={`atlas-subtab-${t.id}`}
-              onClick={() => setSubTab(t.id)}
+              onClick={() => {
+                setSubTab(t.id);
+                onSubTabChange?.(t.id);
+              }}
               className={`-mb-px border-b-2 pb-3 font-sans text-sm font-medium transition-colors ${
                 active
                   ? "border-[var(--sig-h1)] text-[var(--ink)]"
@@ -163,7 +166,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
       {subTab === "exp1" && (
         <section className="space-y-8">
           <div className="max-w-3xl">
-            <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
+            <h2 className="font-sans text-xl font-semibold tracking-tight text-[var(--ink)]">
               Контроль пайплайна: истинное π против трёх уровней синтетических правил
             </h2>
             <p className="mt-1.5 text-sm text-[var(--ink-2)]">
@@ -215,7 +218,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
                 </tr>
               </thead>
               <tbody>
-                {data.exp1_sanity.ppm_vs_neural.slice(0, 12).map((row, i) => (
+                {data.exp1_sanity.ppm_vs_neural.map((row, i) => (
                   <tr key={i} className="hover:bg-[var(--bg-hover)]">
                     <td className="py-2.5 pr-4 text-[var(--ink)]">{row.dataset}</td>
                     <td className="py-2.5 pr-4 text-[var(--ink-2)]">{row.model}</td>
@@ -242,7 +245,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
       {subTab === "exp2" && (
         <section className="space-y-8">
           <div className="max-w-4xl space-y-2">
-            <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
+            <h2 className="font-sans text-xl font-semibold tracking-tight text-[var(--ink)]">
               Тепловая карта точности по константам, ГПСЧ и цепным дробям (L = 64)
             </h2>
             <p className="text-sm leading-relaxed text-[var(--ink-2)]">
@@ -252,7 +255,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
               <code className="font-mono text-[var(--ink)]">sqrt2</code>,{" "}
               <code className="font-mono text-[var(--ink)]">mt19937</code>,{" "}
               <code className="font-mono text-[var(--ink)]">csprng</code>) образуют сплошную стену шума на
-              уровне <strong>9.74–10.17%</strong> (предел Шеннона 3.3219 бит/цифру).
+              уровне <strong>9.74–10.16%</strong> у нейросетей (до <strong>10.17%</strong> с LightGBM; предел Шеннона 3.3219 бит/цифру).
             </p>
             <p className="text-sm leading-relaxed text-[var(--ink-2)]">
               На цепной дроби <code className="font-mono text-[var(--ink)]">pi_cf</code> распределение
@@ -340,7 +343,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
       {subTab === "exp3" && (
         <section className="space-y-8">
           <div className="max-w-3xl">
-            <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
+            <h2 className="font-sans text-xl font-semibold tracking-tight text-[var(--ink)]">
               Смена системы счисления: проверка в направлении формулы Бэйли–Боруэйна–Плаффа
             </h2>
             <p className="mt-1.5 text-sm text-[var(--ink-2)]">
@@ -417,7 +420,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
         <div className="space-y-12">
           <section className="space-y-4">
             <div className="max-w-3xl">
-              <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
+              <h2 className="font-sans text-xl font-semibold tracking-tight text-[var(--ink)]">
                 Кривая запоминания: 1.54M Transformer зазубривает 10K цифр π без обобщения
               </h2>
               <p className="mt-1.5 text-sm text-[var(--ink-2)]">
@@ -458,7 +461,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
 
           <section className="space-y-4 border-t border-[var(--rule)] pt-8">
             <div className="max-w-3xl">
-              <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
+              <h2 className="font-sans text-xl font-semibold tracking-tight text-[var(--ink)]">
                 Масштабирование окна L и бюджета параметров на истинном π
               </h2>
               <p className="mt-1.5 text-sm text-[var(--ink-2)]">
@@ -498,7 +501,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
             data.exp4_scaling.cnn_norm_isolation.length > 0 && (
               <section className="space-y-4 border-t border-[var(--rule)] pt-8">
                 <div className="max-w-3xl">
-                  <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
+                  <h2 className="font-sans text-xl font-semibold tracking-tight text-[var(--ink)]">
                     Контроль дрейфа BatchNorm1d на champernowne: замена на LayerNorm
                   </h2>
                   <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-2)]">
@@ -553,83 +556,7 @@ export function AtlasView({ data, theme, requestedSubTab }: AtlasViewProps) {
       )}
 
       {subTab === "leakage" && (
-        <section className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--rule)] pb-4">
-            <div className="max-w-2xl">
-              <h2 className="font-serif text-xl font-medium text-[var(--ink)]">
-                Почему случайное перемешивание окон (shuffle=True) создаёт иллюзию «взлома π»
-              </h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-2)]">
-                Если сначала нарезать число π на перекрывающиеся окна по 64 цифры, а потом случайно
-                разбить их на Train и Test, окно{" "}
-                <code className="font-mono text-[var(--ink)]">[i .. i+63]</code> попадёт в обучение, а
-                соседнее <code className="font-mono text-[var(--ink)]">[i+1 .. i+64]</code> — в экзамен.
-                63 из 64 знаков совпадут, и сеть просто запомнит продолжение.
-              </p>
-            </div>
-
-            <div className="inline-flex rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg-alt)] p-0.5">
-              <button
-                type="button"
-                data-testid="leakage-shuffle-btn"
-                onClick={() => setLeakageMode("shuffle")}
-                className={`rounded-[3px] px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
-                  leakageMode === "shuffle"
-                    ? "bg-[var(--sig-h1)] text-white"
-                    : "text-[var(--ink-2)] hover:text-[var(--ink)]"
-                }`}
-              >
-                С утечкой (shuffle=True)
-              </button>
-              <button
-                type="button"
-                data-testid="leakage-chrono-btn"
-                onClick={() => setLeakageMode("chronological")}
-                className={`rounded-[3px] px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
-                  leakageMode === "chronological"
-                    ? "bg-[var(--ink)] text-[var(--bg)]"
-                    : "text-[var(--ink-2)] hover:text-[var(--ink)]"
-                }`}
-              >
-                Хронологический 80/10/10
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 divide-y divide-[var(--rule)] border-y border-[var(--rule-strong)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            <div className="group relative p-5">
-              <CornerReticles offset={4} variant="ink" />
-              <div className="font-sans text-xs text-[var(--ink-muted)]">
-                Кажущаяся / реальная точность
-              </div>
-              <div
-                className={`mt-1.5 font-mono text-2xl font-medium tabular-nums ${
-                  leakageMode === "shuffle" ? "text-[var(--sig-h1)]" : "text-[var(--sig-h0)]"
-                }`}
-              >
-                {leakageMode === "shuffle" ? "~96.40%" : "9.99%"}
-              </div>
-            </div>
-            <div className="group relative p-5">
-              <CornerReticles offset={4} variant="ink" />
-              <div className="font-sans text-xs text-[var(--ink-muted)]">
-                Перекрытие окон Train и Test
-              </div>
-              <div className="mt-1.5 font-mono text-2xl font-medium tabular-nums text-[var(--ink)]">
-                {leakageMode === "shuffle" ? "63 из 64 знаков" : "0.0%"}
-              </div>
-            </div>
-            <div className="group relative p-5">
-              <CornerReticles offset={4} variant="ink" />
-              <div className="font-sans text-xs text-[var(--ink-muted)]">Вердикт аудита</div>
-              <div className="mt-1.5 text-sm leading-relaxed text-[var(--ink-2)]">
-                {leakageMode === "shuffle"
-                  ? "Артефакт утечки: соседнее окно со сдвигом на 1 шаг уже было в Train."
-                  : "Чистый срез 0–80% / 80–90% / 90–100%: истинная непредсказуемость π."}
-              </div>
-            </div>
-          </div>
-        </section>
+        <LeakageSimulator digits={data.samples.true_pi.digits} variant="desk" />
       )}
       </div>
     </div>

@@ -20,9 +20,22 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.4.0"
-          pip install -e ".[dev]"
+          pip install -e ".[dev,web]"
+
+      - name: Lint Python code
+        run: ruff check src/ experiments/ web/ tests/
 
       - name: Run quick verification suite
         run: |
           chmod +x reproduce.sh
           ./reproduce.sh --quick
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "web/frontend/package-lock.json"
+
+      - name: Build frontend
+        working-directory: web/frontend
+        run: npm ci && npm run build

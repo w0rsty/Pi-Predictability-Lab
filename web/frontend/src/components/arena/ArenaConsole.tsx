@@ -66,6 +66,7 @@ export function ArenaConsole({
   // Клавиатурное управление (0..9, ';', Q/W/E, Enter/Space)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 

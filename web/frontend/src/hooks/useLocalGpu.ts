@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AblationResponse,
   ArenaModeId,
@@ -84,13 +84,15 @@ export function useLocalGpu() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const probeSeqRef = useRef(0);
 
   const probe = useCallback(
     async (targetUrl: string, silent = false, tokenOverride?: string): Promise<boolean> => {
+      const seq = ++probeSeqRef.current;
       const clean = normalizeBridgeUrl(targetUrl);
       const activeToken = (tokenOverride ?? token).trim();
       if (!clean) {
-        if (!silent) {
+        if (!silent && seq === probeSeqRef.current) {
           setStatus("error");
           setError("Укажите адрес FastAPI-моста (например, http://127.0.0.1:8000 или https://...)");
         }
@@ -98,7 +100,7 @@ export function useLocalGpu() {
       }
 
       if (isRemoteHttpBlockedOnHttps(clean)) {
-        if (!silent) {
+        if (!silent && seq === probeSeqRef.current) {
           setStatus("error");
           setHealth(null);
           setError(
@@ -108,7 +110,7 @@ export function useLocalGpu() {
         return false;
       }
 
-      if (!silent) {
+      if (!silent && seq === probeSeqRef.current) {
         setStatus("connecting");
         setError(null);
       }
@@ -146,6 +148,7 @@ export function useLocalGpu() {
           throw new Error("Ответ /api/health не является корректным JSON.");
         }
         const dt = Math.round(performance.now() - t0);
+        if (seq !== probeSeqRef.current) return false;
         setBaseUrl(clean);
         setLatencyMs(dt);
 
@@ -161,6 +164,7 @@ export function useLocalGpu() {
         }
 
         if (data.auth_required && !data.auth_valid) {
+          if (seq !== probeSeqRef.current) return false;
           setHealth(data);
           setStatus(silent ? "offline" : "auth_required");
           if (!silent) {
@@ -169,12 +173,13 @@ export function useLocalGpu() {
           return false;
         }
 
+        if (seq !== probeSeqRef.current) return false;
         setHealth(data);
         setStatus("connected");
         setError(null);
         return true;
       } catch (err) {
-        if (!silent) {
+        if (!silent && seq === probeSeqRef.current) {
           let msg = remote
             ? `Не удалось подключиться к туннелю (${clean}). Проверьте, что туннель не блокирует CORS/OPTIONS, или подключите локальный 127.0.0.1:8000.`
             : "Не удалось подключиться к мосту. Проверьте адрес и запуск uvicorn web.server:app --port 8000.";
@@ -236,6 +241,7 @@ export function useLocalGpu() {
   }, []);
 
   const disconnect = useCallback(() => {
+    probeSeqRef.current += 1;
     setStatus("offline");
     setHealth(null);
     setLatencyMs(null);

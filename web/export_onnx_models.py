@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -15,12 +14,10 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
-
 from src.models import build_model
 from src.trainer import remap_legacy_state_dict
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
 
 MODELS_OUT_DIR = ROOT_DIR / "web" / "frontend" / "public" / "models"
 

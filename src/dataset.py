@@ -1,6 +1,6 @@
 # Хронологическое разбиение (80/10/10) и оконные датасеты без утечки данных
 from dataclasses import dataclass
-from typing import Any, Iterator
+from typing import Any
 
 import numpy as np
 import torch
@@ -216,26 +216,11 @@ def build_tabular_windows(
     return x_win, y_target, y_mask
 
 
-def iter_tabular_batches(
-    digits: np.ndarray,
-    mask: np.ndarray | None,
-    window_size: int,
-    batch_size: int = 100_000,
-) -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray | None]]:
-    """Отдаёт табличные окна батчами для экономии RAM на больших последовательностях (до 50M)."""
-    total_windows = len(digits) - window_size
-    for start in range(0, total_windows, batch_size):
-        stop = min(start + batch_size, total_windows)
-        chunk_digits = digits[start : stop + window_size]
-        chunk_mask = mask[start : stop + window_size] if mask is not None else None
-        yield build_tabular_windows(chunk_digits, chunk_mask, window_size=window_size)
-
-
 def _fast_batch_collate(batch: Any) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Пропускает уже собранный батч из __getitems__ без лишней перепаковки."""
     if isinstance(batch, tuple) and len(batch) == 3:
         return batch
-    contexts, targets, mask_flags = zip(*batch)
+    contexts, targets, mask_flags = zip(*batch, strict=True)
     return torch.stack(contexts), torch.stack(targets), torch.stack(mask_flags)
 
 

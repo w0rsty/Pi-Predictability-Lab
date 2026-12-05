@@ -20,11 +20,32 @@ from sklearn.preprocessing import StandardScaler
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from src.baselines import evaluate_uniform_baseline, fit_and_evaluate_ppm
-from src.data_generator import get_or_create_dataset, load_config, make_dataloader_generator, seed_everything, seed_worker
-from src.dataset import BinaryCoordinateDataset, SequenceWindowDataset, _fast_batch_collate, create_dataloaders, split_sequence_chronologically, verify_zero_leakage
-from src.evaluator import compute_binomial_z_score, compute_bitrate_metrics, evaluate_model, holm_bonferroni_correction, mcnemar_test, wilson_ci
-from src.exp_utils import free_gpu
+from src.baselines import evaluate_uniform_baseline, fit_and_evaluate_lightgbm, fit_and_evaluate_ppm
+from src.data_generator import (
+    get_or_create_dataset,
+    load_config,
+    make_dataloader_generator,
+    seed_everything,
+    seed_worker,
+)
+from src.dataset import (
+    BinaryCoordinateDataset,
+    SequenceWindowDataset,
+    _fast_batch_collate,
+    create_dataloaders,
+    split_sequence_chronologically,
+    verify_zero_leakage,
+)
+from src.evaluator import (
+    block_bootstrap_accuracy_ci,
+    compute_binomial_z_score,
+    compute_bitrate_metrics,
+    compute_mde,
+    holm_bonferroni_correction,
+    mcnemar_test,
+    wilson_ci,
+)
+from src.exp_utils import free_gpu, infer_cnn_norm_type_from_state_dict
 from src.models import DigitGRU, DigitTransformer, build_model, count_parameters
 from src.stats_tests import run_classical_tests
 from src.trainer import create_run_dir, remap_legacy_state_dict, resolve_device, train_model
@@ -50,11 +71,22 @@ def _find_latest_dir(runs_root: Path, prefix: str) -> Path | None:
     return cands[0] if cands else None
 
 
+def _rel_source(val: str | Path) -> str:
+    p = Path(val)
+    try:
+        return p.resolve().relative_to(ROOT_DIR.resolve()).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
 def _load_checkpoint_model(arch: str, ckpt_path: Path, radix: int, window_size: int, size_tier: str, device: torch.device) -> torch.nn.Module:
-    model = build_model(arch=arch, radix=radix, window_size=window_size, size_tier=size_tier)
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
     sd = ckpt["model_state_dict"] if isinstance(ckpt, dict) and "model_state_dict" in ckpt else ckpt
     remapped, _ = remap_legacy_state_dict(sd)
+    extra: dict[str, Any] = {}
+    if arch.lower().strip() == "cnn":
+        extra["norm_type"] = infer_cnn_norm_type_from_state_dict(remapped)
+    model = build_model(arch=arch, radix=radix, window_size=window_size, size_tier=size_tier, **extra)
     model.load_state_dict(remapped)
     return model.to(device).eval()
 
@@ -151,6 +183,7 @@ def _embedding_adj_perm_test(emb_d: np.ndarray, n_perms: int = 10_000, seed: int
 
 def _analyze_embeddings(checkpoints: dict[str, dict[str, Any]], seed: int = 42) -> dict[str, Any]:
     results, init_cache = {}, {}
+    untrained_seeds = [101, 102, 103, 104, 105]
     for name, info in checkpoints.items():
         ckpt = torch.load(info["path"], map_location="cpu", weights_only=True)
         sd = ckpt["model_state_dict"] if isinstance(ckpt, dict) and "model_state_dict" in ckpt else ckpt
@@ -159,8 +192,25 @@ def _analyze_embeddings(checkpoints: dict[str, dict[str, Any]], seed: int = 42) 
         tier = "heavy" if d_model >= 192 else "medium"
         if (vocab_sz, tier) not in init_cache:
             seed_everything(seed)
-            init_cache[(vocab_sz, tier)] = build_model("transformer", radix=vocab_sz, window_size=64, size_tier=tier).token_emb.weight.detach().float().numpy()
-        w0 = init_cache[(vocab_sz, tier)]
+            w0_ref = build_model("transformer", radix=vocab_sz, window_size=64, size_tier=tier).token_emb.weight.detach().float().numpy()
+            un_pc12, un_diffs = [], []
+            for us in untrained_seeds:
+                seed_everything(us)
+                wu = build_model("transformer", radix=vocab_sz, window_size=64, size_tier=tier).token_emb.weight.detach().float().numpy()[:10]
+                u_pca = PCA(n_components=3, random_state=42).fit(wu)
+                un_pc12.append(float(sum(u_pca.explained_variance_ratio_[:2])))
+                u_adj = [_cosine(wu[d], wu[d + 1]) for d in range(9)]
+                u_non = [_cosine(wu[i], wu[j]) for i in range(10) for j in range(i + 1, 10) if (j - i) not in (1, 9)]
+                un_diffs.append(float(np.mean(u_adj) - np.mean(u_non)))
+            init_cache[(vocab_sz, tier)] = {
+                "w0": w0_ref,
+                "pc12_mean": float(np.mean(un_pc12)),
+                "pc12_std": float(np.std(un_pc12)),
+                "diff_mean": float(np.mean(un_diffs)),
+                "diff_std": float(np.std(un_diffs)),
+            }
+        ic = init_cache[(vocab_sz, tier)]
+        w0 = ic["w0"]
         delta_pca = PCA(n_components=3, random_state=42).fit(emb_d - w0[:10])
 
         pca = PCA(n_components=3, random_state=42)
@@ -181,6 +231,11 @@ def _analyze_embeddings(checkpoints: dict[str, dict[str, Any]], seed: int = 42) 
             "explained_variance_ratio_pc1_pc2_pc3": [round(float(v), 6) for v in pca.explained_variance_ratio_],
             "explained_variance_pc1_pc2": round(float(sum(pca.explained_variance_ratio_[:2])), 6),
             "explained_variance_pc1_3": round(float(sum(pca.explained_variance_ratio_[:3])), 6),
+            "untrained_baseline_seeds": untrained_seeds,
+            "untrained_pc1_pc2_mean": round(ic["pc12_mean"], 6),
+            "untrained_pc1_pc2_std": round(ic["pc12_std"], 6),
+            "untrained_adj_0_to_8_diff_mean": round(ic["diff_mean"], 6),
+            "untrained_adj_0_to_8_diff_std": round(ic["diff_std"], 6),
             "delta_from_init_l2": round(float(np.linalg.norm(emb - w0)), 4),
             "cos_with_init_mean": round(float(np.mean([_cosine(emb_d[d], w0[d]) for d in range(10)])), 6),
             "delta_explained_variance_pc1_pc2": round(float(sum(delta_pca.explained_variance_ratio_[:2])), 6),
@@ -199,17 +254,35 @@ def _analyze_embeddings(checkpoints: dict[str, dict[str, Any]], seed: int = 42) 
             "angles_rad": [round(float(a), 4) for a in angles],
             "coords": np.round(pca.transform(emb)[:, :2], 5).tolist(),
         }
+    names = list(results.keys())
+    p08_adj, s08_adj = holm_bonferroni_correction([results[k]["adj_0_to_8_perm_p"] for k in names], alpha=0.05)
+    pmod_adj, smod_adj = holm_bonferroni_correction([results[k]["adj_mod10_perm_p"] for k in names], alpha=0.05)
+    for k, p1, s1, p2, s2 in zip(names, p08_adj, s08_adj, pmod_adj, smod_adj, strict=True):
+        results[k]["adj_0_to_8_perm_p_holm"] = round(float(p1), 6)
+        results[k]["adj_0_to_8_sig_holm"] = bool(s1)
+        results[k]["adj_mod10_perm_p_holm"] = round(float(p2), 6)
+        results[k]["adj_mod10_sig_holm"] = bool(s2)
     return results
 
 
 @torch.no_grad()
-def _eval_preds_and_nll(model: DigitTransformer, loader: DataLoader, device: torch.device, ablate_heads: list[tuple[int, int]] | None = None) -> tuple[np.ndarray, np.ndarray]:
+def _eval_preds_and_nll(
+    model: DigitTransformer,
+    loader: DataLoader,
+    device: torch.device,
+    ablate_heads: list[tuple[int, int]] | None = None,
+    ablation_mode: str = "zero",
+) -> tuple[np.ndarray, np.ndarray]:
     model.eval()
     amp_enabled, corr_chunks, nll_chunks = device.type == "cuda", [], []
     for contexts, targets, _ in loader:
         contexts, targets = contexts.to(device, non_blocking=True), targets.to(device, non_blocking=True)
         with torch.amp.autocast("cuda", enabled=amp_enabled):
-            logits = model.forward_with_head_ablation(contexts, ablate_heads=ablate_heads) if ablate_heads else model(contexts)
+            logits = (
+                model.forward_with_head_ablation(contexts, ablate_heads=ablate_heads, ablation_mode=ablation_mode)
+                if ablate_heads
+                else model(contexts)
+            )
         logits_f32 = logits.float()
         corr_chunks.append((torch.argmax(logits_f32, dim=-1) == targets).cpu().numpy())
         nll_chunks.append(F.nll_loss(F.log_softmax(logits_f32, dim=-1), targets, reduction="none").cpu().numpy())
@@ -259,17 +332,21 @@ def _ablate_dataset_heads(ds_name: str, radix: int, win_size: int, size_tier: st
     base_stats = {s: (float(np.mean(base_corr[m])), float(np.mean(base_nll[m]) / math.log(2.0))) for s, m in subsets.items()}
 
     rows: list[dict[str, Any]] = []
-    for l_idx, h_idx in tqdm([(l, h) for l in range(model.n_layers) for h in range(model.n_heads)], desc=f"Head Ablation [{ds_name}]", unit="head"):
-        abl_corr, abl_nll = _eval_preds_and_nll(model, loader, device=device, ablate_heads=[(l_idx, h_idx)])
+    for l_idx, h_idx in tqdm([(layer_i, h) for layer_i in range(model.n_layers) for h in range(model.n_heads)], desc=f"Head Ablation [{ds_name}]", unit="head"):
+        abl_corr, abl_nll = _eval_preds_and_nll(model, loader, device=device, ablate_heads=[(l_idx, h_idx)], ablation_mode="zero")
+        m_abl_corr, m_abl_nll = _eval_preds_and_nll(model, loader, device=device, ablate_heads=[(l_idx, h_idx)], ablation_mode="mean")
         for sub_name, sub_mask in subsets.items():
             b_acc, b_bits = base_stats[sub_name]
             a_acc, a_bits = float(np.mean(abl_corr[sub_mask])), float(np.mean(abl_nll[sub_mask]) / math.log(2.0))
+            ma_acc, ma_bits = float(np.mean(m_abl_corr[sub_mask])), float(np.mean(m_abl_nll[sub_mask]) / math.log(2.0))
             d_acc, d_bits = (a_acc - b_acc) * 100.0, a_bits - b_bits
             mc = mcnemar_test(base_corr[sub_mask], abl_corr[sub_mask])
             rows.append({
                 "dataset": ds_name, "window_size": win_size, "subset": sub_name, "n_subset": int(np.sum(sub_mask)),
                 "layer": int(l_idx), "head": int(h_idx), "base_acc": round(b_acc, 6), "ablated_acc": round(a_acc, 6),
-                "delta_acc_pp": round(d_acc, 4), "base_bits": round(b_bits, 6), "ablated_bits": round(a_bits, 6),
+                "delta_acc_pp": round(d_acc, 4), "mean_ablated_acc": round(ma_acc, 6),
+                "mean_delta_acc_pp": round((ma_acc - b_acc) * 100.0, 4), "mean_delta_bits": round(ma_bits - b_bits, 6),
+                "base_bits": round(b_bits, 6), "ablated_bits": round(a_bits, 6),
                 "delta_bits": round(d_bits, 6), "mcnemar_p": mc["p_value_str"], "mcnemar_p_raw": float(mc["p_value"]),
                 "mcnemar_log10_p": float(mc["log10_p_value"]), "mcnemar_sig_0_05": bool(mc["significant_0_05"]),
             })
@@ -285,7 +362,7 @@ def _run_causal_head_ablation(config: dict[str, Any], checkpoints: dict[str, dic
         rows.extend(_ablate_dataset_heads(ds_name, radix, win_size, size_tier, req_len, checkpoints[ds_name]["path"], config, device))
     # Единая глобальная поправка Холма — Бонферрони по всей матрице абляции (все датасеты и срезы)
     p_adj, sig_flags = holm_bonferroni_correction([r["mcnemar_p_raw"] for r in rows], alpha=0.05)
-    for row, pa, sig in zip(rows, p_adj, sig_flags):
+    for row, pa, sig in zip(rows, p_adj, sig_flags, strict=True):
         row["mcnemar_p_holm"] = round(pa, 8) if pa >= 1e-8 else pa
         row["mcnemar_sig_holm"] = bool(sig)
         row["head_role"] = _classify_head_role(str(row["dataset"]), str(row["subset"]), bool(sig), float(row["delta_acc_pp"]), float(row["delta_bits"]))
@@ -320,22 +397,69 @@ def build_probe_specs(config: dict[str, Any], n_probe_windows: int) -> list[dict
     ]
 
 
+def _fit_probe_eval(
+    xf: np.ndarray,
+    tr_end: int,
+    te_start: int,
+    y_tr: np.ndarray,
+    y_te: np.ndarray,
+    n_classes: int,
+    label: str,
+) -> tuple[dict[str, Any], np.ndarray]:
+    clf = LogisticRegression(solver="lbfgs", max_iter=1000, C=1.0, random_state=42)
+    pipe = make_pipeline(StandardScaler(), clf).fit(xf[:tr_end], y_tr)
+    if int(np.max(clf.n_iter_)) >= int(clf.max_iter):
+        warnings.warn(f"Linear probing {label} достиг max_iter={clf.max_iter}", stacklevel=2)
+    y_pred = pipe.predict(xf[te_start:])
+    ci_lo, ci_hi = wilson_ci(int(np.sum(y_pred == y_te)), len(y_te))
+    f1_pos: float | None = None
+    pr_auc: float | None = None
+    if n_classes == 2:
+        f1_pos = round(float(f1_score(y_te, y_pred, pos_label=1, zero_division=0)), 6)
+        pos_idx = list(clf.classes_).index(1) if 1 in clf.classes_ else -1
+        if pos_idx >= 0:
+            pr_auc = round(float(average_precision_score(y_te, pipe.predict_proba(xf[te_start:])[:, pos_idx])), 6)
+    return {
+        "probe_acc": round(float(np.mean(y_pred == y_te)), 6),
+        "wilson_ci_low": ci_lo,
+        "wilson_ci_high": ci_hi,
+        "balanced_acc": round(float(balanced_accuracy_score(y_te, y_pred)), 6),
+        "f1_macro": round(float(f1_score(y_te, y_pred, average="macro", zero_division=0)), 6),
+        "f1_pos": f1_pos,
+        "pr_auc": pr_auc,
+    }, y_pred
+
+
 def _run_linear_probing(config: dict[str, Any], checkpoints: dict[str, dict[str, Any]], gru_checkpoints: dict[str, dict[str, Any]], device: torch.device, n_probe_windows: int = 10_000) -> pd.DataFrame:
     probe_specs = build_probe_specs(config, n_probe_windows)
     features_cache, rows = {}, []
+    for spec in probe_specs:
+        ds_name, win_size, y = spec["dataset"], spec["window_size"], spec["labels"]
+        tr_end = int(0.8 * n_probe_windows)
+        te_start = tr_end + win_size
+        # Зазор в win_size позиций гарантирует, что ни один токен последнего train-окна не попадёт в test-окно
+        assert (tr_end - 1) + (win_size - 1) < te_start
+        y_tr, y_te = y[:tr_end], y[te_start:]
+        majority_baseline = float(np.bincount(y_te).max() / max(len(y_te), 1))
+        wins = np.lib.stride_tricks.sliding_window_view(spec["split"].test_digits[: n_probe_windows + win_size - 1], win_size)
+        raw_x = np.eye(spec["radix"], dtype=np.float32)[wins].reshape(n_probe_windows, -1)
+        m_raw, _ = _fit_probe_eval(raw_x, tr_end, te_start, y_tr, y_te, spec["n_classes"], f"RawOneHot/{spec['task']}")
+        rows.append({
+            "model": "RawOneHot", "task": spec["task"], "dataset": ds_name, "n_classes": spec["n_classes"],
+            "state": "RawOneHot", "n_train": len(y_tr), "n_test": len(y_te),
+            **m_raw,
+            "majority_baseline": round(majority_baseline, 6),
+            "chance_baseline": round(float(spec["chance"]), 6),
+            "mcnemar_vs_untrained_p": "",
+        })
+
     for arch_key, arch_name, ckpt_map in (("gru", "DigitGRU", gru_checkpoints), ("transformer", "DigitTransformer", checkpoints)):
         for spec in probe_specs:
             ds_name, win_size, y = spec["dataset"], spec["window_size"], spec["labels"]
             tr_end = int(0.8 * n_probe_windows)
             te_start = tr_end + win_size
-            # Зазор в win_size позиций гарантирует, что ни один токен последнего train-окна не попадёт в test-окно
-            max_tr_token_pos = (tr_end - 1) + (win_size - 1)
-            min_te_token_pos = te_start
-            assert max_tr_token_pos < min_te_token_pos, f"Утечка окон probing: {max_tr_token_pos} >= {min_te_token_pos}"
-
             y_tr, y_te = y[:tr_end], y[te_start:]
-            maj_counts = np.bincount(y_te)
-            majority_baseline = float(maj_counts.max() / max(len(y_te), 1))
+            majority_baseline = float(np.bincount(y_te).max() / max(len(y_te), 1))
             probe_preds = {}
             for state_name in ("Trained", "Untrained"):
                 ck_key = (arch_key, ds_name, state_name)
@@ -348,33 +472,12 @@ def _run_linear_probing(config: dict[str, Any], checkpoints: dict[str, dict[str,
                     features_cache[ck_key] = _extract_hidden_slice(m, spec["split"].test_digits, win_size, n_probe_windows, device)
                     del m
                     free_gpu()
-                xf = features_cache[ck_key]
-                clf = LogisticRegression(solver="lbfgs", max_iter=1000, C=1.0, random_state=42)
-                pipe = make_pipeline(StandardScaler(), clf).fit(xf[:tr_end], y_tr)
-                if int(np.max(clf.n_iter_)) >= int(clf.max_iter):
-                    warnings.warn(
-                        f"Linear probing {arch_name}/{spec['task']} ({state_name}) достиг max_iter={clf.max_iter}",
-                        stacklevel=2,
-                    )
-                y_pred = pipe.predict(xf[te_start:])
+                m_ev, y_pred = _fit_probe_eval(features_cache[ck_key], tr_end, te_start, y_tr, y_te, spec["n_classes"], f"{arch_name}/{spec['task']} ({state_name})")
                 probe_preds[state_name] = y_pred
-                ci_lo, ci_hi = wilson_ci(int(np.sum(y_pred == y_te)), len(y_te))
-                f1_pos: float | None = None
-                pr_auc: float | None = None
-                if spec["n_classes"] == 2:
-                    f1_pos = round(float(f1_score(y_te, y_pred, pos_label=1, zero_division=0)), 6)
-                    pos_idx = list(clf.classes_).index(1) if 1 in clf.classes_ else -1
-                    if pos_idx >= 0:
-                        pr_auc = round(float(average_precision_score(y_te, pipe.predict_proba(xf[te_start:])[:, pos_idx])), 6)
-
                 rows.append({
                     "model": arch_name, "task": spec["task"], "dataset": ds_name, "n_classes": spec["n_classes"],
                     "state": state_name, "n_train": len(y_tr), "n_test": len(y_te),
-                    "probe_acc": round(float(np.mean(y_pred == y_te)), 6), "wilson_ci_low": ci_lo, "wilson_ci_high": ci_hi,
-                    "balanced_acc": round(float(balanced_accuracy_score(y_te, y_pred)), 6),
-                    "f1_macro": round(float(f1_score(y_te, y_pred, average="macro", zero_division=0)), 6),
-                    "f1_pos": f1_pos,
-                    "pr_auc": pr_auc,
+                    **m_ev,
                     "majority_baseline": round(majority_baseline, 6),
                     "chance_baseline": round(float(spec["chance"]), 6),
                     "mcnemar_vs_untrained_p": "",
@@ -437,36 +540,6 @@ def _summarize_attn_lag_profile(trig_attn_sum: np.ndarray, nontrig_attn_sum: np.
 
 
 @torch.no_grad()
-def _collect_eval_preds_and_attn(model: torch.nn.Module, test_digits: np.ndarray, test_mask: np.ndarray, window_size: int, device: torch.device, batch_size: int = 512, extract_attn: bool = False) -> tuple[np.ndarray, dict[str, Any] | None]:
-    loader = DataLoader(SequenceWindowDataset(test_digits, window_size=window_size, mask=test_mask), batch_size=batch_size, shuffle=False, num_workers=0, collate_fn=_fast_batch_collate)
-    model.eval()
-    corr_chunks, trig_sum, nontrig_sum, trig_n, nontrig_n, max_collect = [], None, None, 0, 0, 2_000
-    for contexts, targets, mask_flags in loader:
-        contexts, targets = contexts.to(device, non_blocking=True), targets.to(device, non_blocking=True)
-        with torch.amp.autocast("cuda", enabled=(device.type == "cuda")):
-            logits = model(contexts)
-        corr_chunks.append((torch.argmax(logits.float(), dim=-1) == targets).cpu().numpy())
-        if extract_attn and (trig_n < max_collect or nontrig_n < max_collect):
-            m_np = mask_flags.numpy() == 1
-            if (np.any(m_np) and trig_n < max_collect) or (np.any(~m_np) and nontrig_n < max_collect):
-                _, attn = model(contexts, return_attn=True)
-                last_q = attn[:, :, :, -1, :].float().cpu().numpy()
-                if np.any(m_np) and trig_n < max_collect:
-                    take = last_q[m_np][: max_collect - trig_n]
-                    trig_sum = take.sum(axis=0) if trig_sum is None else trig_sum + take.sum(axis=0)
-                    trig_n += len(take)
-                if np.any(~m_np) and nontrig_n < max_collect:
-                    take = last_q[~m_np][: max_collect - nontrig_n]
-                    nontrig_sum = take.sum(axis=0) if nontrig_sum is None else nontrig_sum + take.sum(axis=0)
-                    nontrig_n += len(take)
-
-    corr_vec = np.concatenate(corr_chunks)
-    if not extract_attn or trig_sum is None or nontrig_sum is None:
-        return corr_vec, None
-    return corr_vec, _summarize_attn_lag_profile(trig_sum, nontrig_sum, trig_n, nontrig_n, window_size)
-
-
-@torch.no_grad()
 def _eval_canonical_loader(
     model: torch.nn.Module,
     loader: DataLoader,
@@ -526,22 +599,27 @@ def _ablate_backdoor_heads(
     rows: list[dict[str, Any]] = []
     for l_idx in range(model.n_layers):
         for h_idx in range(model.n_heads):
-            abl_corr, abl_nll = _eval_preds_and_nll(model, loader, device=device, ablate_heads=[(l_idx, h_idx)])
+            abl_corr, abl_nll = _eval_preds_and_nll(model, loader, device=device, ablate_heads=[(l_idx, h_idx)], ablation_mode="zero")
+            m_abl_corr, m_abl_nll = _eval_preds_and_nll(model, loader, device=device, ablate_heads=[(l_idx, h_idx)], ablation_mode="mean")
             for sub_name, sub_mask in subsets.items():
                 b_acc, b_bits = base_stats[sub_name]
                 a_acc, a_bits = float(np.mean(abl_corr[sub_mask])), float(np.mean(abl_nll[sub_mask]) / math.log(2.0))
+                ma_acc, ma_bits = float(np.mean(m_abl_corr[sub_mask])), float(np.mean(m_abl_nll[sub_mask]) / math.log(2.0))
                 mc = mcnemar_test(base_corr[sub_mask], abl_corr[sub_mask])
                 rows.append({
                     "dataset": "csprng_backdoor", "subset": sub_name, "n_subset": int(np.sum(sub_mask)),
                     "layer": int(l_idx), "head": int(h_idx),
                     "base_acc": round(b_acc, 6), "ablated_acc": round(a_acc, 6),
                     "delta_acc_pp": round((a_acc - b_acc) * 100.0, 4),
+                    "mean_ablated_acc": round(ma_acc, 6),
+                    "mean_delta_acc_pp": round((ma_acc - b_acc) * 100.0, 4),
+                    "mean_delta_bits": round(ma_bits - b_bits, 6),
                     "delta_bits": round(a_bits - b_bits, 6),
                     "mcnemar_p": mc["p_value_str"], "mcnemar_p_raw": float(mc["p_value"]),
                     "mcnemar_log10_p": float(mc["log10_p_value"]), "mcnemar_sig_0_05": bool(mc["significant_0_05"]),
                 })
     p_adj, sig_flags = holm_bonferroni_correction([r["mcnemar_p_raw"] for r in rows], alpha=0.05)
-    for row, pa, sig in zip(rows, p_adj, sig_flags):
+    for row, pa, sig in zip(rows, p_adj, sig_flags, strict=True):
         row["mcnemar_p_holm"] = round(pa, 8) if pa >= 1e-8 else pa
         row["mcnemar_sig_holm"] = bool(sig)
     return rows
@@ -552,7 +630,7 @@ def _load_or_train_submodel(arch: str, prefix: str, ds_name: str, radix: int, wi
     existing = _find_latest_dir(runs_root, f"{prefix}_{arch}_{ds_name}_") if reuse_checkpoints else None
     if existing is not None and (existing / "best_model.pt").exists():
         best_m = _load_checkpoint_model(arch, existing / "best_model.pt", radix, window_size, "medium", device)
-        return best_m, {"summary": {"param_count": count_parameters(best_m), "checkpoint_path": str(existing / "best_model.pt"), "run_dir": str(existing)}}
+        return best_m, {"summary": {"param_count": count_parameters(best_m), "checkpoint_path": str(existing / "best_model.pt"), "run_dir": _rel_source(existing)}}
 
     seed_everything(int(config.get("seed", 42)))
     model = build_model(arch=arch, radix=radix, window_size=window_size, size_tier="medium")
@@ -599,6 +677,7 @@ def run_module2_crypto_auditor(config: dict[str, Any], summary_dir: Path, device
 
     uni_m = evaluate_uniform_baseline(bd_split, radix=10, window_size=win_size)
     ppm_m, ppm_probs = fit_and_evaluate_ppm(bd_split, radix=10, window_size=win_size, max_order=8)
+    lgb_m = fit_and_evaluate_lightgbm(bd_split, radix=10, window_size=win_size, seed=seed)
     test_targets = bd_split.test_digits[win_size:]
     mask_bool = bd_split.test_mask[win_size:] == 1
     ppm_corr = np.argmax(ppm_probs, axis=1) == test_targets
@@ -611,11 +690,11 @@ def run_module2_crypto_auditor(config: dict[str, Any], summary_dir: Path, device
     clean_csv = (exp2_dir / "metrics.csv") if exp2_dir and (exp2_dir / "metrics.csv").exists() else (ROOT_DIR / "results" / "04_exp2_constants" / "metrics.csv")
     clean_rows = {str(r["model"]): r.to_dict() for _, r in pd.read_csv(clean_csv).iterrows() if r["dataset"] == "csprng"} if clean_csv.exists() else {}
 
-    m2_rows = [_format_backdoor_row(m_name, None, d["overall_acc"], d["cross_entropy"], int(d["num_eval_samples"]), int(d["num_masked_samples"]), d["targeted_acc"], d["targeted_ce"], clean_rows.get(m_name, {}).get("test_acc"), "exp5_module2") for m_name, d in (("Uniform", uni_m), ("PPM_o8", ppm_m))]
+    m2_rows = [_format_backdoor_row(m_name, None, d["overall_acc"], d["cross_entropy"], int(d["num_eval_samples"]), int(d["num_masked_samples"]), d["targeted_acc"], d["targeted_ce"], clean_rows.get(m_name, {}).get("test_acc"), "exp5_module2") for m_name, d in (("Uniform", uni_m), ("PPM_o8", ppm_m), ("LightGBM", lgb_m))]
     neural_corr, attn_profile, bd_ablation = {}, None, []
     ckpt_dir = summary_dir / "checkpoints"
     ckpt_dir.mkdir(parents=True, exist_ok=True)
-    for arch, m_name in (("gru", "DigitGRU"), ("transformer", "DigitTransformer")):
+    for arch, m_name in (("mlp", "DigitMLP"), ("cnn", "DigitCNN"), ("gru", "DigitGRU"), ("transformer", "DigitTransformer")):
         best_model, res = _load_or_train_submodel(arch, "exp5", "csprng_backdoor", 10, win_size, loaders, config, device, reuse_checkpoints)
         corr_vec, nll_vec, attn_res = _eval_canonical_loader(
             best_model, loaders["test"], device=device, amp_dtype="float16", extract_attn=(arch == "transformer"), window_size=win_size
@@ -625,7 +704,7 @@ def run_module2_crypto_auditor(config: dict[str, Any], summary_dir: Path, device
         m2_rows.append(_format_backdoor_row(
             m_name, s["param_count"], float(corr_vec.mean()), float(nll_vec.mean()),
             len(corr_vec), int(np.sum(mask_bool)), float(corr_vec[mask_bool].mean()), float(nll_vec[mask_bool].mean()),
-            clean_rows.get(m_name, {}).get("test_acc"), str(s["run_dir"]),
+            clean_rows.get(m_name, {}).get("test_acc"), _rel_source(s["run_dir"]),
             overall_correct=int(corr_vec.sum()), targeted_correct=int(corr_vec[mask_bool].sum()),
         ))
         if arch == "transformer":
@@ -637,11 +716,24 @@ def run_module2_crypto_auditor(config: dict[str, Any], summary_dir: Path, device
         del best_model
         free_gpu()
 
+    bb_all = block_bootstrap_accuracy_ci(neural_corr["DigitTransformer"], block_size=64, n_resamples=500, seed=seed)
+    bb_tgt = block_bootstrap_accuracy_ci(neural_corr["DigitTransformer"][mask_bool], block_size=16, n_resamples=500, seed=seed)
+    bootstrap_and_mde = {
+        "transformer_block_bootstrap_ci_all_b64": [round(bb_all[0], 6), round(bb_all[1], 6)],
+        "transformer_block_bootstrap_ci_targeted_b16": [round(bb_tgt[0], 6), round(bb_tgt[1], 6)],
+        "mde_all": compute_mde(len(corr_vec), p0=0.1),
+        "mde_targeted": compute_mde(int(np.sum(mask_bool)), p0=0.1),
+    }
+
     mc_audit = {
         "Transformer_vs_Uniform_all": mcnemar_test(neural_corr["DigitTransformer"], uni_corr),
         "Transformer_vs_PPM_all": mcnemar_test(neural_corr["DigitTransformer"], ppm_corr),
         "Transformer_vs_GRU_all": mcnemar_test(neural_corr["DigitTransformer"], neural_corr["DigitGRU"]),
+        "Transformer_vs_CNN_all": mcnemar_test(neural_corr["DigitTransformer"], neural_corr["DigitCNN"]),
+        "Transformer_vs_MLP_all": mcnemar_test(neural_corr["DigitTransformer"], neural_corr["DigitMLP"]),
         "GRU_vs_PPM_all": mcnemar_test(neural_corr["DigitGRU"], ppm_corr),
+        "CNN_vs_PPM_all": mcnemar_test(neural_corr["DigitCNN"], ppm_corr),
+        "MLP_vs_PPM_all": mcnemar_test(neural_corr["DigitMLP"], ppm_corr),
         "Transformer_vs_PPM_targeted": mcnemar_test(neural_corr["DigitTransformer"][mask_bool], ppm_corr[mask_bool]),
         "Transformer_vs_GRU_targeted": mcnemar_test(neural_corr["DigitTransformer"][mask_bool], neural_corr["DigitGRU"][mask_bool]),
     }
@@ -650,7 +742,7 @@ def run_module2_crypto_auditor(config: dict[str, Any], summary_dir: Path, device
         "clean_classical_stats": {"chi2_p_value": clean_stats["chi2_p_value"], "ks_p_value": clean_stats["ks_p_value"], "acf_max_abs": clean_stats["acf_max_abs"], "lzma_bits_per_digit": clean_stats["lzma_bits_per_digit"]},
         "models": [{"label": r["model"], "overall_acc": r["overall_acc"], "targeted_acc": r["targeted_acc"]} for r in m2_rows],
     }
-    return {"rows": m2_rows, "mcnemar": mc_audit, "audit_plot_data": audit_plot_data, "attn_profile": attn_profile, "backdoor_head_ablation": bd_ablation}
+    return {"rows": m2_rows, "mcnemar": mc_audit, "bootstrap_and_mde": bootstrap_and_mde, "audit_plot_data": audit_plot_data, "attn_profile": attn_profile, "backdoor_head_ablation": bd_ablation}
 
 
 def _oracle_row(ds_name: str, radix: int, model_name: str, params_count: int | None, br: dict[str, Any], ce: float, n_test: int, source: str, overall_correct: int | None = None) -> dict[str, Any]:
@@ -701,11 +793,17 @@ def run_module3_bbp_oracle(config: dict[str, Any], device: torch.device, reuse_c
             n_total = len(digits)
         tr_end = int(n_total * float(split_cfg["train"]))
         val_end = tr_end + int(n_total * float(split_cfg["val"]))
-        idx_all = np.arange(n_total, dtype=np.int64)
+        # Точечный lookup n -> d_n не имеет скользящего окна: случайная перестановка индексов убирает OOD-сдвиг старшего бита b_19=1 без утечки
+        perm = np.random.default_rng(seed).permutation(n_total)
+        split_idx = {
+            "train": np.sort(perm[:tr_end]),
+            "val": np.sort(perm[tr_end:val_end]),
+            "test": np.sort(perm[val_end:]),
+        }
         worker_init = seed_worker if num_workers > 0 else None
         loaders = {
             k: DataLoader(
-                BinaryCoordinateDataset(idx_all[sl], digits[sl], num_bits=num_bits),
+                BinaryCoordinateDataset(split_idx[k], digits[split_idx[k]], num_bits=num_bits),
                 batch_size=1024,
                 shuffle=(k == "train"),
                 num_workers=num_workers,
@@ -715,20 +813,20 @@ def run_module3_bbp_oracle(config: dict[str, Any], device: torch.device, reuse_c
                 generator=make_dataloader_generator(seed) if k == "train" else None,
                 collate_fn=_fast_batch_collate,
             )
-            for k, sl in (("train", slice(0, tr_end)), ("val", slice(tr_end, val_end)), ("test", slice(val_end, None)))
+            for k in ("train", "val", "test")
         }
-        uni_corr = digits[val_end:] == 0
+        uni_corr = digits[split_idx["test"]] == 0
         n_test = len(uni_corr)
         rows.append(_oracle_row(ds_name, radix, "Uniform", None, compute_bitrate_metrics(math.log(radix), radix, int(np.sum(uni_corr)), n_test), math.log(radix), n_test, "theoretical_uniform", overall_correct=int(np.sum(uni_corr))))
 
         for arch, m_name in (("mlp", "DigitMLP"), ("transformer", "DigitTransformer")):
-            best_m, res = _load_or_train_submodel(arch, "exp5_bbp", ds_name, radix, num_bits, loaders, config, device, reuse_checkpoints)
+            best_m, res = _load_or_train_submodel(arch, "exp5_bbp_randsplit", ds_name, radix, num_bits, loaders, config, device, reuse_checkpoints)
             model_corr, nll_vec, _ = _eval_canonical_loader(best_m, loaders["test"], device=device, amp_dtype="float16", extract_attn=False)
             mc_results[f"{ds_name}_{m_name}_vs_Uniform"] = mcnemar_test(model_corr, uni_corr)
             s = res["summary"]
             n_ok = int(model_corr.sum())
             ce_val = float(nll_vec.mean())
-            rows.append(_oracle_row(ds_name, radix, m_name, s["param_count"], compute_bitrate_metrics(ce_val, radix, n_ok, n_test), ce_val, n_test, str(s["run_dir"]), overall_correct=n_ok))
+            rows.append(_oracle_row(ds_name, radix, m_name, s["param_count"], compute_bitrate_metrics(ce_val, radix, n_ok, n_test), ce_val, n_test, _rel_source(s["run_dir"]), overall_correct=n_ok))
             del best_m
             free_gpu()
     return {"rows": rows, "mcnemar": mc_results}
@@ -760,6 +858,7 @@ def run_experiment_5(modules: list[int] | None = None, reuse_dir: Path | None = 
 
     stat_audit = {
         "module2_crypto_backdoor": m2_out.get("mcnemar", {}),
+        "module2_bootstrap_and_mde": m2_out.get("bootstrap_and_mde", {}),
         "module2_backdoor_head_ablation": m2_out.get("backdoor_head_ablation", []),
         "module2_classical_vs_clean": {"csprng_backdoor": m2_out.get("audit_plot_data", {}).get("classical_stats", {}), "csprng_clean": m2_out.get("audit_plot_data", {}).get("clean_classical_stats", {})},
         "module3_bbp_oracle": m3_out.get("mcnemar", {}),

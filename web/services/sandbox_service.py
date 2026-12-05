@@ -109,18 +109,28 @@ def eval_loaded_models_sync(
         tgt_np = digits[start + win : start + win + n_win]
         mask_np = mask[start + win : start + win + n_win] if mask is not None else None
 
-        ctx_t = torch.as_tensor(ctx_np, dtype=torch.long, device=registry.device)
-        tgt_t = torch.as_tensor(tgt_np, dtype=torch.long, device=registry.device)
+        batch_size = 512
+        corr_chunks: list[np.ndarray] = []
+        tp_chunks: list[np.ndarray] = []
+        nll_sum = 0.0
         with torch.inference_mode():
-            with torch.amp.autocast("cuda", enabled=(registry.device.type == "cuda")):
-                logits = entry.model(ctx_t)
-            logits_f32 = logits.float()
-            log_probs = F.log_softmax(logits_f32, dim=-1)
-            probs = log_probs.exp()
-            preds = torch.argmax(logits_f32, dim=-1)
-            correct = (preds == tgt_t).cpu().numpy()
-            ce = float(F.nll_loss(log_probs, tgt_t, reduction="mean").item())
-            target_probs = probs.gather(1, tgt_t.unsqueeze(1)).squeeze(1).cpu().numpy()
+            for b_start in range(0, n_win, batch_size):
+                b_end = min(n_win, b_start + batch_size)
+                ctx_t = torch.as_tensor(ctx_np[b_start:b_end], dtype=torch.long, device=registry.device)
+                tgt_t = torch.as_tensor(tgt_np[b_start:b_end], dtype=torch.long, device=registry.device)
+                with torch.amp.autocast("cuda", enabled=(registry.device.type == "cuda")):
+                    logits = entry.model(ctx_t)
+                logits_f32 = logits.float()
+                log_probs = F.log_softmax(logits_f32, dim=-1)
+                probs = log_probs.exp()
+                preds = torch.argmax(logits_f32, dim=-1)
+                corr_chunks.append((preds == tgt_t).cpu().numpy())
+                nll_sum += float(F.nll_loss(log_probs, tgt_t, reduction="sum").item())
+                tp_chunks.append(probs.gather(1, tgt_t.unsqueeze(1)).squeeze(1).cpu().numpy())
+
+        correct = np.concatenate(corr_chunks)
+        target_probs = np.concatenate(tp_chunks)
+        ce = nll_sum / max(len(correct), 1)
 
         acc = float(np.mean(correct))
         tgt_acc = float(np.mean(correct[mask_np == 1])) if (mask_np is not None and np.any(mask_np == 1)) else None

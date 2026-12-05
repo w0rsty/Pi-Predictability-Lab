@@ -14,9 +14,22 @@ import torch.nn.functional as F
 
 from src.baselines import PPMCompressor, fit_and_evaluate_ppm
 from src.data_generator import get_or_create_dataset, load_config, seed_everything
-from src.dataset import ChronologicalSplit, SequenceWindowDataset, create_dataloaders, split_sequence_chronologically, verify_zero_leakage
+from src.dataset import (
+    ChronologicalSplit,
+    SequenceWindowDataset,
+    create_dataloaders,
+    split_sequence_chronologically,
+    verify_zero_leakage,
+)
 from src.evaluator import compute_binomial_z_score, compute_mcnemar_exact, evaluate_model, wilson_ci
-from src.exp_utils import CANONICAL_TO_ARCH, canonical_model_name, find_latest_csv, free_gpu, predict_and_benchmark, resolve_run_dir
+from src.exp_utils import (
+    CANONICAL_TO_ARCH,
+    canonical_model_name,
+    find_latest_csv,
+    free_gpu,
+    predict_and_benchmark,
+    resolve_run_dir,
+)
 from src.models import build_model, count_parameters
 from src.trainer import create_run_dir, resolve_device, train_model
 from src.viz import (
@@ -332,7 +345,7 @@ def run_cnn_norm_isolation(tiers: list[str] | None = None) -> Path:
     seed = int(config["seed"])
     seed_everything(seed)
     runs_root, split_cfg = ROOT_DIR / config["paths"]["runs_dir"], config["data"]["split"]
-    device = resolve_device(str(config["training"].get("device", "cuda")))
+    resolve_device(str(config["training"].get("device", "cuda")))
     out_dir = create_run_dir(runs_root, "exp4_cnn_norm_isolation")
     out_dir.mkdir(parents=True, exist_ok=True)
 

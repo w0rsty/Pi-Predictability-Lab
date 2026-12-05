@@ -1,4 +1,4 @@
-# Экспорт канонических затравок и истинных продолжений (dream_seeds.json) для вкладки «Сны нейросети»
+# Экспорт канонических затравок и истинных продолжений (dream_seeds.json) для вкладки автогенерации (Rollout)
 import json
 from pathlib import Path
 from typing import Any

@@ -240,8 +240,16 @@ export function GlossaryDrawer({ open, onClose, onJumpToLab }: GlossaryDrawerPro
 
   useEffect(() => {
     if (!open) return;
-    return animatePanelReveal(drawerPanelRef.current, 64);
-  }, [open]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const animCleanup = animatePanelReveal(drawerPanelRef.current, 64);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      animCleanup();
+    };
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open || !entriesListRef.current) return;
@@ -284,7 +292,12 @@ export function GlossaryDrawer({ open, onClose, onJumpToLab }: GlossaryDrawerPro
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px]">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px]"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
         ref={drawerPanelRef}
         role="dialog"
@@ -300,7 +313,7 @@ export function GlossaryDrawer({ open, onClose, onJumpToLab }: GlossaryDrawerPro
                 <BookOpen className="h-3.5 w-3.5" />
                 <span>Лабораторный индекс · {GLOSSARY_ENTRIES.length} понятий</span>
               </div>
-              <h2 className="mt-1 font-serif text-xl font-medium text-[var(--ink)]">
+              <h2 className="mt-1 font-sans text-xl font-semibold tracking-tight text-[var(--ink)]">
                 Словарь терминов, формул и методик
               </h2>
             </div>
@@ -390,7 +403,7 @@ export function GlossaryDrawer({ open, onClose, onJumpToLab }: GlossaryDrawerPro
                 className="rounded-[5px] border border-[var(--rule-strong)] bg-[var(--bg-alt)]/30 p-4"
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="font-serif text-[17px] font-medium text-[var(--ink)]">
+                  <h3 className="font-sans text-[17px] font-semibold tracking-tight text-[var(--ink)]">
                     {entry.term}
                   </h3>
                   {entry.symbol && (

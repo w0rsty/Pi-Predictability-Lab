@@ -25,7 +25,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
-    "ruff>=0.4.0",
+    "ruff>=0.6.0",
 ]
 web = [
     "fastapi>=0.115.0",
@@ -50,3 +50,9 @@ addopts = "-q"
 [tool.ruff]
 target-version = "py312"
 line-length = 115
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "S110"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/test_web_api.py" = ["E402"]

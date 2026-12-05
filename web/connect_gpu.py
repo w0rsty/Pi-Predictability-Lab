@@ -1,10 +1,7 @@
 # Кроссплатформенный оркестратор BYO-GPU моста: авто-туннели без подписки, watchdog и автозапуск
 import argparse
-from dataclasses import dataclass
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import platform
 import re
 import secrets
@@ -18,6 +15,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -58,6 +58,18 @@ def load_env_file(env_path: Path) -> dict[str, str]:
     return data
 
 
+def _write_secure_atomic(target_path: Path, tmp_path: Path, content: str) -> None:
+    if sys.platform != "win32":
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fp:
+            fp.write(content)
+        os.replace(tmp_path, target_path)
+        os.chmod(target_path, 0o600)
+    else:
+        tmp_path.write_text(content, encoding="utf-8")
+        os.replace(tmp_path, target_path)
+
+
 def save_env_file(env_path: Path, values: dict[str, str]) -> None:
     env_path.parent.mkdir(parents=True, exist_ok=True)
     lines = ["# Локальная конфигурация GPU-моста Pi-Predictability-Lab (не коммитьте токены)"]
@@ -65,19 +77,13 @@ def save_env_file(env_path: Path, values: dict[str, str]) -> None:
         if val != "":
             lines.append(f'{key}="{val}"')
     tmp = env_path.with_suffix(".env.tmp")
-    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.replace(tmp, env_path)
-    if sys.platform != "win32":
-        os.chmod(env_path, 0o600)
+    _write_secure_atomic(env_path, tmp, "\n".join(lines) + "\n")
 
 
 def write_status_file(status_path: Path, payload: dict[str, Any]) -> None:
     status_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = status_path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, status_path)
-    if sys.platform != "win32":
-        os.chmod(status_path, 0o600)
+    _write_secure_atomic(status_path, tmp, json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 def build_magic_link(site_url: str, gpu_url: str, token: str | None) -> str:
@@ -108,7 +114,7 @@ def resolve_token(cli_token: str | None, persist: bool, no_auth: bool, config_di
         return env_tok
     if stored.get("LAB_API_TOKEN"):
         return stored["LAB_API_TOKEN"]
-    tok = f"pi-{secrets.token_urlsafe(9)}"
+    tok = f"pi-{secrets.token_urlsafe(24)}"
     if persist:
         stored["LAB_API_TOKEN"] = tok
         save_env_file(env_path, stored)
@@ -362,6 +368,7 @@ def _try_tailscale(port: int, token: str, site_origin: str) -> tuple[TunnelSessi
         ok, _, err = probe_http_health(pub, token=token, site_origin=site_origin, check_cors_preflight=True, timeout=5.0)
         if ok:
             return TunnelSession(provider="tailscale", public_url=pub, process=None, extra={"funnel_bg": True}), ""
+        subprocess.run(["tailscale", "funnel", "--bg", "off"], capture_output=True, text=True, timeout=5.0)
         return None, f"tailscale ({pub}): {err}"
     except Exception as exc:
         return None, f"tailscale: {exc}"
@@ -708,8 +715,8 @@ def run_bridge(args: argparse.Namespace) -> int:
                 cur["status"] = "stopped"
                 cur["updated_at"] = datetime.now(timezone.utc).isoformat()
                 write_status_file(status_path, cur)
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"[connect_gpu] Не удалось обновить status.json: {exc}", file=sys.stderr)
 
 
 def build_parser() -> argparse.ArgumentParser:

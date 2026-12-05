@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from web.services.arena_service import ARENA_DATASETS, build_arena_rounds_sync
-from web.services.model_registry import ModelRegistry, ROOT_DIR
+from web.services.model_registry import ROOT_DIR, ModelRegistry
 
 ARENA_OUT_PATH = ROOT_DIR / "web" / "frontend" / "public" / "data" / "arena_rounds.json"
 

@@ -2,7 +2,6 @@
 from pathlib import Path
 from typing import Any
 
-import math
 import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -171,6 +170,7 @@ def plot_exp2_cf_and_champernowne_contrast(df: pd.DataFrame, summary_dir: Path) 
 def plot_exp2_embedding_pca_preview(pca_data: dict[str, dict[str, Any]], summary_dir: Path) -> tuple[Path, Path]:
     """2D PCA эмбеддингов цифр DigitTransformer: шум true_pi vs структура e_cf и champernowne."""
     import numpy as np
+
     from src.viz.theme import DIGIT_PALETTE
 
     ordered = [d for d in ("true_pi", "e_cf", "champernowne") if d in pca_data]

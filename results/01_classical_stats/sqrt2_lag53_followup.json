@@ -1,0 +1,31 @@
+{
+  "dataset": "sqrt2",
+  "lag_investigated": 53,
+  "first_1m": {
+    "range": [
+      0,
+      1000000
+    ],
+    "r_lag53": -0.004131,
+    "z_lag53": -4.131,
+    "acf_max_lag": 53,
+    "acf_max_abs": 0.004131,
+    "acf_significant_count_raw": 8,
+    "acf_significant_count_bonferroni": 1
+  },
+  "second_1m_oos": {
+    "range": [
+      1000000,
+      2000000
+    ],
+    "r_lag53": -0.000336,
+    "z_lag53": -0.3356,
+    "chi2_p_value": 0.166052,
+    "ks_p_value": 0.436707,
+    "acf_max_lag": 30,
+    "acf_max_abs": 0.002186,
+    "acf_significant_count_raw": 3,
+    "acf_significant_count_bonferroni": 0
+  },
+  "replicated_at_lag53": false
+}

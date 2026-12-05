@@ -21,11 +21,14 @@ import { inferBatchWindows, type OnnxBatchResult, type OnnxModelKey } from "../.
 import { RandomWalkCanvas } from "../hero/RandomWalkCanvas";
 import { BackdoorDesigner } from "../sandbox/BackdoorDesigner";
 import { DreamLabPanel } from "../sandbox/DreamLabPanel";
-import { CornerReticles } from "../ui/CornerReticles";
+
+export type SandboxTab = "rational" | "formula" | "presets" | "backdoor-designer" | "dream";
 
 interface SandboxViewProps {
   data: LabData;
   theme: ThemeMode;
+  requestedSubTab?: { subTab: SandboxTab; nonce: number };
+  onSubTabChange?: (tab: SandboxTab) => void;
   isGpuConnected: boolean;
   onOpenGpuModal: () => void;
   onSendToPiano: (stream: { label: string; digits: number[]; mask?: number[] | null }) => void;
@@ -66,8 +69,32 @@ interface SandboxViewProps {
   }) => Promise<DreamGpuResponse>;
 }
 
-type SandboxTab = "rational" | "formula" | "presets" | "backdoor-designer" | "dream";
+export function SandboxView({
+  data,
+  theme,
+  requestedSubTab,
+  onSubTabChange,
+  isGpuConnected,
+  onOpenGpuModal,
+  onSendToPiano,
+  onGenerateGpu,
+  onAnalyzeGpu,
+  onTrainBackdoorGpu,
+  onGenerateDreamGpu,
+}: SandboxViewProps) {
+  const [tab, setTab] = useState<SandboxTab>(requestedSubTab?.subTab ?? "rational");
+  const [dropActive, setDropActive] = useState(false);
 
+  useEffect(() => {
+    if (requestedSubTab?.subTab) {
+      setTab(requestedSubTab.subTab);
+    }
+  }, [requestedSubTab?.nonce, requestedSubTab?.subTab]);
+
+  const selectTab = (next: SandboxTab) => {
+    setTab(next);
+    onSubTabChange?.(next);
+  };
 const ONNX_CHOICES: Array<{ key: OnnxModelKey; label: string; radix: number }> = [
   { key: "csprng_backdoor", label: "Transformer · Backdoor V2 (base-10)", radix: 10 },
   { key: "true_pi", label: "Transformer · π контроль (base-10)", radix: 10 },
@@ -84,18 +111,6 @@ const QUICK_RATIONALS: Array<{ num: number; den: number; label: string; note: st
   { num: 1, den: 999983, label: "1/999983", note: "длинный цикл" },
 ];
 
-export function SandboxView({
-  data,
-  theme,
-  isGpuConnected,
-  onOpenGpuModal,
-  onSendToPiano,
-  onGenerateGpu,
-  onAnalyzeGpu,
-  onTrainBackdoorGpu,
-  onGenerateDreamGpu,
-}: SandboxViewProps) {
-  const [tab, setTab] = useState<SandboxTab>("rational");
   const [num, setNum] = useState(1);
   const [den, setDen] = useState(97);
   const [length, setLength] = useState(2000);
@@ -135,6 +150,10 @@ export function SandboxView({
     () => analyzeDigitsInBrowser(digits, seqRadix),
     [digits, seqRadix]
   );
+  const customWalkSeq = useMemo(
+    () => ({ label, digits, mask, radix: seqRadix }),
+    [label, digits, mask, seqRadix]
+  );
 
   const sandboxGridRef = useRef<HTMLDivElement>(null);
   const sandboxStatsRef = useRef<HTMLDivElement>(null);
@@ -153,7 +172,7 @@ export function SandboxView({
       cleanups.push(animateBarsRise(sandboxBarsRef.current.querySelectorAll("[data-sandbox-bar]"), 22));
     }
     return () => cleanups.forEach((fn) => fn());
-  }, [label, digits.length, seqRadix, tab]);
+  }, [label, seqRadix, tab]);
 
   const applyRational = (pVal: number, qVal: number, lenVal: number, radixVal: number) => {
     const safeNum = Number.isFinite(pVal) ? Math.max(0, Math.floor(pVal)) : 1;
@@ -323,6 +342,7 @@ export function SandboxView({
       `- **Энтропия Шеннона:** ${localStats.entropyBits.toFixed(4)} / ${localStats.shannonLimitBits.toFixed(4)} бит`,
       `- **χ² p-value:** ${localStats.chi2PValue.toFixed(6)}`,
       `- **Markov k=1 (браузер):** ${(localStats.markovK1Acc * 100).toFixed(2)}%`,
+      `- **PPM-C (o≤6, браузер):** ${(localStats.ppmAcc * 100).toFixed(2)}% (${localStats.ppmBits.toFixed(4)} бит/симв)`,
       `- **Уникальных 2-грамм:** ${(localStats.uniqueK2Ratio * 100).toFixed(2)}%`,
     ];
     if (periodInfo?.period) {
@@ -359,7 +379,7 @@ export function SandboxView({
     a.href = url;
     a.download = `pi_lab_audit_${label.replace(/[^a-zA-Z0-9_-]+/g, "_").toLowerCase()}.md`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const runServerAudit = async () => {
@@ -391,13 +411,12 @@ export function SandboxView({
 
   return (
     <div className="space-y-8 pb-20">
-      {/* Единый цвет чернил в Literata (без рыжего курсива) */}
       <div className="grid gap-4 border-b border-[var(--rule)] pb-5 md:grid-cols-[1fr_auto] md:items-end">
-        <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--ink)] sm:text-4xl">
-          Генерация дробей, формул mpmath и проверка гипотез
+        <h1 className="font-sans text-3xl font-semibold tracking-tight text-[var(--ink)] sm:text-4xl">
+          Песочница: дроби, формулы и аудит закладок
         </h1>
-        <div className="font-sans text-xs text-[var(--ink-muted)]">
-          Браузерный расчёт · {isGpuConnected ? "Local GPU + PPM-C подключён" : "Автономный режим"}
+        <div className="font-mono text-xs text-[var(--ink-muted)]">
+          Браузер (PPM-C + ONNX) · {isGpuConnected ? "GPU-мост активен" : "Автономный режим"}
         </div>
       </div>
 
@@ -409,7 +428,7 @@ export function SandboxView({
             { id: "formula", label: "Формула mpmath (GPU)" },
             { id: "presets", label: "Шум / Backdoor / Свой срез" },
             { id: "backdoor-designer", label: "Конструктор закладок" },
-            { id: "dream", label: "Сны нейросети" },
+            { id: "dream", label: "Автогенерация (Rollout)" },
           ] as const
         ).map((t) => {
           const active = tab === t.id;
@@ -418,7 +437,7 @@ export function SandboxView({
               key={t.id}
               type="button"
               data-testid={`sandbox-tab-${t.id}`}
-              onClick={() => setTab(t.id)}
+              onClick={() => selectTab(t.id)}
               className={`-mb-px shrink-0 border-b-2 pb-3 font-sans text-sm font-medium transition-colors ${
                 active
                   ? "border-[var(--sig-h1)] text-[var(--ink)]"
@@ -687,21 +706,84 @@ export function SandboxView({
                   </div>
                 </div>
 
-                <div className="space-y-2 border-t border-[var(--rule)] pt-4">
-                  <div className="font-sans text-xs font-medium text-[var(--ink-2)]">
-                    Свой срез цифр
+                <div
+                  className={`space-y-2 border-t border-[var(--rule)] pt-4 rounded-[4px] transition-colors ${
+                    dropActive ? "bg-[var(--bg-alt)] p-3 ring-1 ring-[var(--sig-h1)]" : ""
+                  }`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDropActive(true);
+                  }}
+                  onDragLeave={() => setDropActive(false)}
+                  onDrop={async (e) => {
+                    e.preventDefault();
+                    setDropActive(false);
+                    const file = e.dataTransfer.files?.[0];
+                    if (!file) return;
+                    const text = (await file.text()).slice(0, 200_000);
+                    const parsed = parseDigitString(text);
+                    if (parsed.digits.length < 50) {
+                      setStatusMsg("В файле меньше 50 распознаваемых цифр (base-2, 10 или hex)");
+                      return;
+                    }
+                    const capped = parsed.digits.slice(0, 30_000);
+                    setCustomRaw(text.slice(0, 4000));
+                    setDigits(capped);
+                    setMask(null);
+                    setSeqRadix(parsed.radix);
+                    setLabel(`Файл ${file.name} (base-${parsed.radix})`);
+                    setPeriodInfo(null);
+                    setServerResult(null);
+                    setOnnxResult(null);
+                    setOnnxError(null);
+                    setStatusMsg(`Загружен файл ${file.name}: ${capped.length} цифр (base-${parsed.radix})`);
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-sans text-xs font-medium text-[var(--ink-2)]">
+                      Свой срез цифр или .txt/.csv файл
+                    </span>
+                    <label className="btn-tactile cursor-pointer rounded-[3px] border border-[var(--rule-strong)] bg-[var(--bg)] px-2.5 py-1 font-sans text-[11px] font-medium text-[var(--ink)] hover:border-[var(--sig-h1)]">
+                      Загрузить .txt / .csv
+                      <input
+                        type="file"
+                        accept=".txt,.csv,.log,text/plain"
+                        className="sr-only"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const text = (await file.text()).slice(0, 200_000);
+                          const parsed = parseDigitString(text);
+                          if (parsed.digits.length < 50) {
+                            setStatusMsg("В файле меньше 50 распознаваемых цифр");
+                            return;
+                          }
+                          const capped = parsed.digits.slice(0, 30_000);
+                          setCustomRaw(text.slice(0, 4000));
+                          setDigits(capped);
+                          setMask(null);
+                          setSeqRadix(parsed.radix);
+                          setLabel(`Файл ${file.name} (base-${parsed.radix})`);
+                          setPeriodInfo(null);
+                          setServerResult(null);
+                          setOnnxResult(null);
+                          setOnnxError(null);
+                          setStatusMsg(`Загружен файл ${file.name}: ${capped.length} цифр (base-${parsed.radix})`);
+                        }}
+                      />
+                    </label>
                   </div>
                   <textarea
                     rows={3}
                     value={customRaw}
                     onChange={(e) => setCustomRaw(e.target.value)}
-                    placeholder="Вставьте строку цифр (base-2, 10 или hex)..."
+                    placeholder="Вставьте строку цифр или перетащите .txt / .csv сюда (base-2, 10 или hex)..."
                     className="w-full rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg)] p-2.5 font-mono text-xs text-[var(--ink)] focus:border-[var(--sig-h1)] focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={runCustomPaste}
-                    className="rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg-alt)] px-3 py-1.5 font-sans text-xs font-medium text-[var(--ink)] hover:border-[var(--ink)]"
+                    className="btn-tactile rounded-[4px] border border-[var(--rule-strong)] bg-[var(--bg-alt)] px-3 py-1.5 font-sans text-xs font-medium text-[var(--ink)] hover:border-[var(--ink)]"
                   >
                     Разобрать и проанализировать
                   </button>
@@ -742,9 +824,8 @@ export function SandboxView({
                     key={qr.label}
                     type="button"
                     onClick={() => applyRational(qr.num, qr.den, length, radix)}
-                    className="group relative rounded-[4px] border border-[var(--rule)] bg-[var(--bg-alt)]/60 px-3 py-2 text-left transition-colors hover:border-[var(--rule-strong)]"
+                    className="btn-tactile rounded-[4px] border border-[var(--rule)] bg-[var(--bg-alt)]/60 px-3 py-2 text-left hover:border-[var(--rule-strong)]"
                   >
-                    <CornerReticles offset={2} variant="ink" />
                     <div className="font-mono text-xs font-medium text-[var(--ink)]">
                       {qr.label}
                     </div>
@@ -792,7 +873,7 @@ export function SandboxView({
                               backgroundColor:
                                 dev > expectedFreqPct * 0.35 ? "var(--sig-h1)" : "var(--sig-h0)",
                             }}
-                            title={`${dIdx.toString(seqRadix)}: ${pct.toFixed(2)}%`}
+                            title={`${dIdx === 10 && seqRadix === 11 ? ";" : dIdx.toString(seqRadix)}: ${pct.toFixed(2)}%`}
                           />
                         </div>
                         <span className="font-mono text-[10px] text-[var(--ink-muted)]">
@@ -849,9 +930,9 @@ export function SandboxView({
                 <button
                   type="button"
                   onClick={() => onSendToPiano({ label, digits, mask })}
-                  className="rounded-[4px] border border-[var(--rule-strong)] bg-transparent px-3 py-2 font-sans text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--ink)]"
+                  className="btn-tactile rounded-[4px] border border-[var(--rule-strong)] bg-transparent px-3 py-2 font-sans text-xs font-medium text-[var(--ink)] hover:border-[var(--ink)]"
                 >
-                  В Пианино π
+                  В аудиостенд
                 </button>
                 <button
                   type="button"
@@ -935,13 +1016,25 @@ export function SandboxView({
               </div>
               <div data-sandbox-stat className="p-3">
                 <div className="font-sans text-[11px] text-[var(--device-ink-muted)]">
-                  {serverResult?.ppm ? "PPM-C (GPU)" : "Уник. 2-грамм"}
+                  {serverResult?.ppm ? "PPM-C (GPU)" : "PPM-C (o≤6, браузер)"}
                 </div>
-                <div className="mt-0.5 font-mono text-sm tabular-nums text-[var(--device-ink)]">
+                <div
+                  className={`mt-0.5 font-mono text-sm tabular-nums ${
+                    (serverResult?.ppm?.overall_acc ?? localStats.ppmAcc) >
+                    1 / Math.max(2, seqRadix) + 0.08
+                      ? "text-[var(--dev-signal)]"
+                      : "text-[var(--device-ink)]"
+                  }`}
+                >
                   {serverResult?.ppm
                     ? `${(serverResult.ppm.overall_acc * 100).toFixed(2)}%`
-                    : `${(localStats.uniqueK2Ratio * 100).toFixed(1)}%`}
+                    : `${(localStats.ppmAcc * 100).toFixed(2)}%`}
                 </div>
+                {!serverResult?.ppm && (
+                  <div className="font-mono text-[10px] text-[var(--device-ink-muted)]">
+                    {localStats.ppmBits.toFixed(2)} b/sym
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1032,9 +1125,10 @@ export function SandboxView({
           </div>
 
           <RandomWalkCanvas
+            samples={data.samples}
             theme={theme}
             height={280}
-            customSequence={{ label, digits, mask, radix: seqRadix }}
+            customSequence={customWalkSeq}
           />
         </section>
           </>

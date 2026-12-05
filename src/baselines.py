@@ -284,9 +284,14 @@ class PPMCompressor:
         for order in range(1, self.max_order + 1):
             codes = self._encode_contexts(train_digits, order=order, end_offset=1)
             targets = train_digits[order:].astype(np.int64)
-            num_states = self.radix**order
+            # Сначала проверяем логарифмом размер таблицы, чтобы не словить переполнение при radix=16, order=8
+            max_dense_cells = min(self.dense_limit * max(self.radix, 1), 2_000_000)
+            use_dense = (order + 1) * math.log(max(self.radix, 2)) <= math.log(max_dense_cells)
+            if use_dense:
+                num_states = self.radix**order
+                use_dense = num_states <= self.dense_limit and (num_states * self.radix) <= max_dense_cells
 
-            if num_states <= self.dense_limit:
+            if use_dense:
                 flat_idx = codes * self.radix + targets
                 counts = (
                     np.bincount(flat_idx, minlength=num_states * self.radix)

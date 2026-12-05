@@ -35,31 +35,31 @@ const TOUR_STEPS: TourStep[] = [
     id: "problem-setup",
     tab: "overview",
     scrollY: 0,
-    kicker: "Акт 1/9 · Постановка задачи",
+    kicker: "Шаг 1 из 9 · Постановка задачи",
     title: "Можно ли предсказать следующую цифру числа π?",
     claim:
       "Гипотеза нормальности утверждает, что цифры π ведут себя как идеальный жребий: точность 10.0%, кросс-энтропия ln(10) ≈ 2.3026 нат (3.3219 бит/цифру). Чтобы не было утечки между пересекающимися окнами, данные длиной 1,000,000 знаков делятся строго хронологически: 0–80% Train, 80–90% Val, 90–100% Test.",
     tryNow:
-      "Обратите внимание на 4 карточки главных результатов вверху страницы и раздел «Пределы стенда»: порог обнаружения MDE составляет ≈ 0.27 п.п. при SE ≈ 0.095 п.п.",
+      "Взгляните на 4 ориентира вверху главной страницы и модуль «03 · Утечка shuffle=True», чтобы увидеть, откуда берётся ложная точность ~96%.",
     metricBadge: "H₀: 10.0% | 3.3219 бит | 0–80–90–100% сплит",
   },
   {
     id: "falsifiability-controls",
     tab: "overview",
-    scrollY: 540,
-    kicker: "Акт 2/9 · Фальсифицируемость и BBP-контроль",
+    scrollY: 360,
+    kicker: "Шаг 2 из 9 · Контроль пайплайна и аудиостенд",
     title: "10% на π — не баг обучения: те же сети берут 100% на контролях",
     claim:
-      "Для проверки пайплайна мы используем три уровня «сломанного π» (Hacked π) и позитивные BBP-контроли. На одном только 20-битном индексе n нейросети вслепую не угадывают цифры π в Base-16 (6.26% / 6.20%), но те же архитектуры берут 100.0% на битовом правиле coord_ctrl_hex и 20.0% (бит чётности) на coord_ctrl_mod10.",
+      "Для проверки пайплайна мы используем три уровня «сломанного π» (Hacked π) и позитивные BBP-контроли. На одном только 20-битном индексе n нейросети вслепую не угадывают цифры π в Base-16 (6.27% / 6.26% при рандомном сплите индексов), но те же архитектуры берут 100.0% на битовом XOR-правиле coord_ctrl_hex (MLP) и ~20.0% (бит чётности) на coord_ctrl_mod10.",
     tryNow:
-      "Включите «True π» и «Backdoor V2» в интерактивном синтезаторе чуть ниже: услышите, как равномерный шум сменяется повторяющимися аккордами закладки.",
+      "Откройте вкладку «02 · Аудиостенд» и переключите поток кнопкой «A/B ↔ π» между true_pi и 1/97: на слух слышно, как равномерный шум сменяется периодическим риффом.",
     metricBadge: "true_pi: 9.99% | coord_ctrl_hex MLP: 100.0%",
   },
   {
     id: "atlas-constants",
     tab: "atlas",
     scrollY: 160,
-    kicker: "Акт 3/9 · Битва 9 последовательностей (Exp 2)",
+    kicker: "Шаг 3 из 9 · Сравнение 9 последовательностей (Exp 2)",
     title: "Алгоритмические ряды сдаются, иррациональные константы — нет",
     claim:
       "Мы сравнили PPM-C (order=8), LightGBM и 4 нейроархитектуры (MLP, 1D-CNN, GRU, Transformer на ~250K параметров) на 9 рядах. На десятичных π, e, √2, MT19937 и csprng точность остаётся 9.74–10.16%; на цепной дроби π нейросети не бьют Markov_k1 (69.32%). Зато алгоритмические e_cf, Champernowne и 1/999983 ломаются до 99.97–99.998%.",
@@ -71,34 +71,34 @@ const TOUR_STEPS: TourStep[] = [
     id: "atlas-bases-scaling",
     tab: "atlas",
     scrollY: 460,
-    kicker: "Акт 4/9 · Базы, масштаб и LayerNorm (Exp 3–4)",
+    kicker: "Шаг 4 из 9 · Базы, масштаб и LayerNorm (Exp 3–4)",
     title: "Рост окна (32→128), 1.54M весов, запоминание и разбор CNN",
     claim:
       "Смена основания (Base-2/10/16) ничего не меняет на π (нормированный битрейт 1.0000). В 200-эпошном тесте запоминания на 10K знаках π модель 1.54M вызубрила Train до 99.27%, но на Test провалилась до 10.68% (27.4 бит/символ). А замена BatchNorm1d на LayerNorm в DigitCNN убрала дрейф статистик на Champernowne и снизила ошибку в 7.3×.",
     tryNow:
-      "Переключите вкладку Атласа на «Exp 3» и «Exp 4 (Масштаб)» — сравните кривую переобучения и столбцы BatchNorm1d vs LayerNorm.",
+      "Переключите вкладку Атласа на «Базы 2 / 10 / 16» и «Скейлинг и запоминание» — сравните кривую переобучения и столбцы BatchNorm1d vs LayerNorm.",
     metricBadge: "Mem 10K: Train 99.3% vs Test 10.7% | CNN LN: 99.85%",
   },
   {
     id: "mech-interp-ablation",
     tab: "mech-interp",
     scrollY: 120,
-    kicker: "Акт 5/9 · Каузальная абляция 3×4 и крипто-осциллограф",
+    kicker: "Шаг 5 из 9 · Каузальная абляция 3×4 и осциллограф",
     title: "Выключаем конкретные головы внимания и видим поломку схемы",
     claim:
       "Простая визуализация внимания недостаточна — мы применяем по-головую нулевую абляцию с поправкой Холма — Бонферрони (120 тестов отсеяли все ложные пики на true_pi). На биективной закладке Backdoor голова L0·H1 собирает 69.4% внимания на t−24 и 30.6% на t−7; её отключение обрушивает Targeted-точность на −13.11 п.п.",
     tryNow:
-      "На пульте 3×4 для Backdoor или e_cf поотключайте головы L0·H1 / L0·H2, а на тёмном осциллографе пролистайте реальные срабатывания триггеров.",
+      "На пульте 3×4 для Backdoor или e_cf поотключайте головы L0·H1 / L0·H2, а на осциллографе пролистайте реальные срабатывания триггеров.",
     metricBadge: "L0·H1 Backdoor: −13.11 п.п. | p_holm = 1.33e−161",
   },
   {
     id: "mech-interp-xray",
     tab: "mech-interp",
     scrollY: 1650,
-    kicker: "Акт 6/9 · Послойный X-Ray, матрица Q×K и 3D-орбиты",
+    kicker: "Шаг 6 из 9 · Послойный X-Ray, матрица Q×K и 3D-орбиты",
     title: "Как ответ формируется от Embed к Layer 3 в пространстве PCA 3D",
     claim:
-      "Logit Lens показывает рождение ответа по слоям (на переносе 99→100 в Champernowne энтропия падает с 1.39 до 0.00 бит). Grad Saliency и матрица внимания Q×K чётко подсвечивают лаги t−24, t−7 на закладке и диагональ t−96 на 1/97, а на true_pi честно остаются плоскими. В 3D PCA видны замкнутые орбиты против облака «До обучения».",
+      "Logit Lens показывает формирование ответа по слоям (на переносе 99→100 в Champernowne энтропия падает с 1.39 до 0.00 бит). Grad Saliency и матрица внимания Q×K чётко подсвечивают лаги t−24, t−7 на закладке и диагональ t−96 на 1/97, а на true_pi честно остаются плоскими. В 3D PCA видны замкнутые орбиты против облака «До обучения».",
     tryNow:
       "Выберите «1/97 (период 96)», включите вид «Матрица Q×K», переключите «Обученная / До обучения» и нажмите «Проиграть орбиту».",
     metricBadge: "PCA 3D Backdoor: 97.2% | 1/97: 70.1%",
@@ -107,31 +107,31 @@ const TOUR_STEPS: TourStep[] = [
     id: "sandbox-audit",
     tab: "sandbox",
     scrollY: 120,
-    kicker: "Акт 7/9 · Криптоаудитор и порог сигнал / шум",
+    kicker: "Шаг 7 из 9 · Криптоаудитор и порог сигнал / шум",
     title: "Классический χ² не видит биективную закладку, а Transformer видит",
     claim:
       "Обычные тесты частот (χ² p = 0.96) и автокорреляция слепы к модульной формуле по лагам t−24 и t−7, зато обученный Трансформер вскрывает её даже в автономном режиме Browser ONNX (WASM SIMD). Ползунок вероятности p ∈ [5%, 100%] позволяет проверить порог, при котором закладка становится заметна.",
     tryNow:
-      "На вкладке «Пресеты / Backdoor» подвигайте ползунок «Порог сигнал / шум p» (25%→100%) и запустите «Browser ONNX-аудит».",
+      "На вкладке «Шум / Backdoor / Свой срез» подвигайте ползунок «Порог сигнал / шум p» (25%→100%) и запустите «Проверить нейросетью в браузере (ONNX)».",
     metricBadge: "χ² p = 0.96 (слеп) vs TF Targeted: 100%",
   },
   {
     id: "dream-lab",
     tab: "sandbox",
     scrollY: 420,
-    kicker: "Акт 8/9 · Dream Lab и двойной 2D Random Walk",
-    title: "Что снится нейросети, когда её отпускают генерировать самой",
+    kicker: "Шаг 8 из 9 · Автогенерация (Rollout) и 2D-блуждание",
+    title: "Свободная автогенерация модели без подсказок учителя",
     claim:
       "В автономной генерации (с температурой τ) на true_pi при жадном выборе сеть коллапсирует в повторяющиеся циклы, а в 2D Random Walk (θ = 36°·d) на 1/97 и e_cf рисует замкнутые геометрические структуры, в отличие от диффузного блуждания √N на случайных рядах.",
     tryNow:
-      "Откройте вкладку «Сны (Dream Lab)» в Песочнице, выберите модель e_cf или true_pi и сравните смещение R для реального ряда и сна.",
+      "Откройте вкладку «Автогенерация (Rollout)» в Песочнице, выберите модель e_cf или true_pi и сравните смещение R для реального ряда и автогенерации.",
     metricBadge: "2D Random Walk: смещение R vs масштаб √N",
   },
   {
     id: "arena-conclusion",
     tab: "arena",
     scrollY: 0,
-    kicker: "Акт 9/9 · Дуэль с человеком и главный вывод",
+    kicker: "Шаг 9 из 9 · Сравнение с человеком и главный вывод",
     title: "Человек против Трансформера, GRU и PPM-C + научный итог",
     claim:
       "На Арене можно самому угадывать следующую цифру рядом с тремя моделями. Главный вывод всей работы: глубокое обучение успешно выступает как универсальный криптоанализатор алгоритмических правил и скрытых закладок, но на миллионах цифр π подтверждает нулевую гипотезу нормальности в пределах чувствительности 0.27 п.п.",
@@ -165,6 +165,7 @@ export function GuidedTourWidget({
   const asideRef = useRef<HTMLElement | null>(null);
   const stepBodyRef = useRef<HTMLDivElement | null>(null);
   const tourCompassRef = useRef<SVGSVGElement | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!open || minimized) return;
@@ -214,11 +215,29 @@ export function GuidedTourWidget({
   }, [open, stepIdx]);
 
   useEffect(() => {
-    const onPointerMove = (e: PointerEvent) => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
+  const beginResize = (mode: "left" | "top" | "corner") => (e: React.PointerEvent) => {
+    e.preventDefault();
+    const rect = asideRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragCleanupRef.current?.();
+    resizeRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startW: rect.width,
+      startH: rect.height,
+      mode,
+    };
+    const onPointerMove = (ev: PointerEvent) => {
       const drag = resizeRef.current;
       if (!drag) return;
-      const dx = drag.startX - e.clientX;
-      const dy = drag.startY - e.clientY;
+      const dx = drag.startX - ev.clientX;
+      const dy = drag.startY - ev.clientY;
       const maxW = Math.max(380, window.innerWidth - 32);
       const maxH = Math.max(300, window.innerHeight - 32);
 
@@ -233,28 +252,17 @@ export function GuidedTourWidget({
             : prev.height,
       }));
     };
-    const onPointerUp = () => {
+    const stopResize = () => {
       resizeRef.current = null;
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", stopResize);
+      window.removeEventListener("pointercancel", stopResize);
+      dragCleanupRef.current = null;
     };
     window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-    return () => {
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-    };
-  }, []);
-
-  const beginResize = (mode: "left" | "top" | "corner") => (e: React.PointerEvent) => {
-    e.preventDefault();
-    const rect = asideRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    resizeRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      startW: rect.width,
-      startH: rect.height,
-      mode,
-    };
+    window.addEventListener("pointerup", stopResize);
+    window.addEventListener("pointercancel", stopResize);
+    dragCleanupRef.current = stopResize;
   };
 
   if (!open) return null;
@@ -274,6 +282,7 @@ export function GuidedTourWidget({
           type="button"
           onClick={onClose}
           title="Закрыть экскурсию"
+          aria-label="Закрыть экскурсию"
           className="ml-1 text-[var(--ink-muted)] hover:text-[var(--ink)]"
         >
           <X className="h-3.5 w-3.5" />
@@ -353,6 +362,7 @@ export function GuidedTourWidget({
               )
             }
             title="Развернуть шире / стандартно"
+            aria-label="Развернуть шире или стандартно"
             className="rounded-[3px] p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-alt)] hover:text-[var(--ink)]"
           >
             <Maximize2 className="h-3.5 w-3.5" />
@@ -373,6 +383,7 @@ export function GuidedTourWidget({
             type="button"
             onClick={() => setMinimized(true)}
             title="Свернуть в значок"
+            aria-label="Свернуть экскурсию"
             className="rounded-[3px] p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-alt)] hover:text-[var(--ink)]"
           >
             <Minimize2 className="h-3.5 w-3.5" />
@@ -381,6 +392,7 @@ export function GuidedTourWidget({
             type="button"
             onClick={onClose}
             title="Завершить экскурсию (Esc)"
+            aria-label="Закрыть экскурсию"
             className="rounded-[3px] p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-alt)] hover:text-[var(--ink)]"
           >
             <X className="h-3.5 w-3.5" />
@@ -389,7 +401,7 @@ export function GuidedTourWidget({
       </div>
 
       <div key={stepIdx} ref={stepBodyRef} className="mt-3.5 flex-1 space-y-3 overflow-y-auto pr-1">
-        <h3 className="font-serif text-[18px] leading-snug font-medium text-[var(--ink)] sm:text-[20px]">
+        <h3 className="font-sans text-[18px] leading-snug font-semibold tracking-tight text-[var(--ink)] sm:text-[20px]">
           {step.title}
         </h3>
         <p className="font-sans text-[13px] leading-relaxed text-[var(--ink-2)] sm:text-[13.5px]">

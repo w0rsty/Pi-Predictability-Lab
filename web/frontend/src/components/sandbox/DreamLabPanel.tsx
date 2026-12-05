@@ -62,7 +62,7 @@ const MODEL_CARDS: Array<{
   {
     id: "csprng_backdoor",
     title: "csprng_backdoor",
-    subtitle: "Проверка скрытой закладки внутри собственных снов",
+    subtitle: "Проверка скрытой закладки при свободной автогенерации",
     badge: "t−24, t−7",
   },
 ];
@@ -94,115 +94,127 @@ function DualDreamWalkCanvas({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cssW = canvas.clientWidth || 620;
-    const cssH = 230;
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
+    const draw = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssW = Math.max(1, canvas.clientWidth || 620);
+      const cssH = 230;
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
 
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Очистка тёмного экрана
-    ctx.fillStyle = "#121110";
-    ctx.fillRect(0, 0, cssW, cssH);
+      // Очистка тёмного экрана
+      ctx.fillStyle = "#121110";
+      ctx.fillRect(0, 0, cssW, cssH);
 
-    // Тонкая сетка
-    ctx.strokeStyle = "rgba(232,226,214,0.06)";
-    ctx.lineWidth = 1;
-    for (let x = 40; x < cssW; x += 40) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, cssH);
-      ctx.stroke();
-    }
-    for (let y = 40; y < cssH; y += 40) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(cssW, y);
-      ctx.stroke();
-    }
-
-    const buildPts = (seq: number[]) => {
-      const pts: Array<[number, number]> = [[0, 0]];
-      let x = 0;
-      let y = 0;
-      const stepAngle = (Math.PI * 2) / Math.max(2, radix);
-      for (let i = 0; i < seq.length; i++) {
-        const a = seq[i] * stepAngle;
-        x += Math.cos(a);
-        y += Math.sin(a);
-        pts.push([x, y]);
+      // Тонкая сетка
+      ctx.strokeStyle = "rgba(232,226,214,0.06)";
+      ctx.lineWidth = 1;
+      for (let x = 40; x < cssW; x += 40) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, cssH);
+        ctx.stroke();
       }
-      return pts;
+      for (let y = 40; y < cssH; y += 40) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(cssW, y);
+        ctx.stroke();
+      }
+
+      const buildPts = (seq: number[]) => {
+        const pts: Array<[number, number]> = [[0, 0]];
+        let x = 0;
+        let y = 0;
+        const stepAngle = (Math.PI * 2) / Math.max(2, radix);
+        for (let i = 0; i < seq.length; i++) {
+          const a = seq[i] * stepAngle - Math.PI / 2;
+          x += Math.cos(a);
+          y += Math.sin(a);
+          pts.push([x, y]);
+        }
+        return pts;
+      };
+
+      const dreamPts = buildPts(dreamTokens);
+      const compareLen = hasTruth ? Math.min(truthTokens.length, Math.max(dreamTokens.length, 1)) : 0;
+      const truthPts = compareLen > 0 ? buildPts(truthTokens.slice(0, compareLen)) : [];
+
+      let minX = -2;
+      let maxX = 2;
+      let minY = -2;
+      let maxY = 2;
+      for (const [x, y] of [...dreamPts, ...truthPts]) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+
+      const spanX = Math.max(4, maxX - minX);
+      const spanY = Math.max(4, maxY - minY);
+      const pad = 22;
+      const scale = Math.min((cssW - pad * 2) / spanX, (cssH - pad * 2) / spanY);
+      const cx = cssW / 2 - ((minX + maxX) / 2) * scale;
+      const cy = cssH / 2 - ((minY + maxY) / 2) * scale;
+
+      const toScreen = (x: number, y: number): [number, number] => [cx + x * scale, cy + y * scale];
+
+      // 1. Траектория истинного продолжения
+      if (truthPts.length > 1) {
+        ctx.strokeStyle = "rgba(94, 158, 168, 0.75)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        const [sx, sy] = toScreen(truthPts[0][0], truthPts[0][1]);
+        ctx.moveTo(sx, sy);
+        for (let i = 1; i < truthPts.length; i++) {
+          const [px, py] = toScreen(truthPts[i][0], truthPts[i][1]);
+          ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+
+      // 2. Автогенерация (Rollout) трансформера
+      if (dreamPts.length > 1) {
+        ctx.strokeStyle = "#DF6244";
+        ctx.lineWidth = 1.85;
+        ctx.beginPath();
+        const [sx, sy] = toScreen(dreamPts[0][0], dreamPts[0][1]);
+        ctx.moveTo(sx, sy);
+        for (let i = 1; i < dreamPts.length; i++) {
+          const [px, py] = toScreen(dreamPts[i][0], dreamPts[i][1]);
+          ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        const last = dreamPts[dreamPts.length - 1];
+        const [lx, ly] = toScreen(last[0], last[1]);
+        ctx.fillStyle = "#DF6244";
+        ctx.beginPath();
+        ctx.arc(lx, ly, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Старт (0,0)
+      const [ox, oy] = toScreen(0, 0);
+      ctx.fillStyle = "#EAE4DA";
+      ctx.beginPath();
+      ctx.arc(ox, oy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
     };
 
-    const dreamPts = buildPts(dreamTokens);
-    const compareLen = hasTruth ? Math.min(truthTokens.length, Math.max(dreamTokens.length, 1)) : 0;
-    const truthPts = compareLen > 0 ? buildPts(truthTokens.slice(0, compareLen)) : [];
-
-    let minX = -2;
-    let maxX = 2;
-    let minY = -2;
-    let maxY = 2;
-    for (const [x, y] of [...dreamPts, ...truthPts]) {
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
+    draw();
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => draw());
+      ro.observe(canvas);
     }
-
-    const spanX = Math.max(4, maxX - minX);
-    const spanY = Math.max(4, maxY - minY);
-    const pad = 22;
-    const scale = Math.min((cssW - pad * 2) / spanX, (cssH - pad * 2) / spanY);
-    const cx = cssW / 2 - ((minX + maxX) / 2) * scale;
-    const cy = cssH / 2 - ((minY + maxY) / 2) * scale;
-
-    const toScreen = (x: number, y: number): [number, number] => [cx + x * scale, cy + y * scale];
-
-    // 1. Траектория истинного продолжения
-    if (truthPts.length > 1) {
-      ctx.strokeStyle = "rgba(94, 158, 168, 0.75)";
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      const [sx, sy] = toScreen(truthPts[0][0], truthPts[0][1]);
-      ctx.moveTo(sx, sy);
-      for (let i = 1; i < truthPts.length; i++) {
-        const [px, py] = toScreen(truthPts[i][0], truthPts[i][1]);
-        ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-    }
-
-    // 2. Сон трансформера
-    if (dreamPts.length > 1) {
-      ctx.strokeStyle = "#DF6244";
-      ctx.lineWidth = 1.85;
-      ctx.beginPath();
-      const [sx, sy] = toScreen(dreamPts[0][0], dreamPts[0][1]);
-      ctx.moveTo(sx, sy);
-      for (let i = 1; i < dreamPts.length; i++) {
-        const [px, py] = toScreen(dreamPts[i][0], dreamPts[i][1]);
-        ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-
-      const last = dreamPts[dreamPts.length - 1];
-      const [lx, ly] = toScreen(last[0], last[1]);
-      ctx.fillStyle = "#DF6244";
-      ctx.beginPath();
-      ctx.arc(lx, ly, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Старт (0,0)
-    const [ox, oy] = toScreen(0, 0);
-    ctx.fillStyle = "#EAE4DA";
-    ctx.beginPath();
-    ctx.arc(ox, oy, 2.5, 0, Math.PI * 2);
-    ctx.fill();
+    return () => {
+      ro?.disconnect();
+    };
   }, [dreamTokens, truthTokens, radix, hasTruth]);
 
   const calcDisp = (seq: number[]) => {
@@ -210,8 +222,9 @@ function DualDreamWalkCanvas({
     let y = 0;
     const stepAngle = (Math.PI * 2) / Math.max(2, radix);
     for (let i = 0; i < seq.length; i++) {
-      x += Math.cos(seq[i] * stepAngle);
-      y += Math.sin(seq[i] * stepAngle);
+      const a = seq[i] * stepAngle - Math.PI / 2;
+      x += Math.cos(a);
+      y += Math.sin(a);
     }
     return Math.hypot(x, y);
   };
@@ -234,8 +247,8 @@ function DualDreamWalkCanvas({
           <span className="flex items-center gap-1.5 text-[#DF6244]">
             <span className="inline-block h-0.5 w-3 bg-[#DF6244]" />
             {dreamTokens.length > 0
-              ? `Сон трансформера (R=${dreamDisp.toFixed(1)}, √N=${brownianExpected.toFixed(1)})`
-              : "Сон трансформера (ожидание запуска)"}
+              ? `Автогенерация (R=${dreamDisp.toFixed(1)}, √N=${brownianExpected.toFixed(1)})`
+              : "Автогенерация (ожидание запуска)"}
           </span>
         </div>
       </div>
@@ -291,7 +304,7 @@ export function DreamLabPanel({
     return animateFlipGrid(modelGridRef.current.querySelectorAll("[data-dream-card]"), 55);
   }, []);
 
-  // Ленивая загрузка dream_seeds.json только при открытии вкладки «Сны нейросети»
+  // Ленивая загрузка dream_seeds.json только при открытии вкладки Автогенерация (Rollout)
   useEffect(() => {
     let cancelled = false;
     const rawBase = import.meta.env.BASE_URL || "/";
@@ -478,12 +491,7 @@ export function DreamLabPanel({
         rng: rngRef.current,
         signal: controller.signal,
         onBatch: (outputs) => {
-          setGenerated((prev) => {
-            const next = [...prev, ...outputs.map((o) => o.token)];
-            const cyc = detectRepetitionCycle(next);
-            if (cyc) setCycleInfo((old) => old ?? cyc);
-            return next;
-          });
+          setGenerated((prev) => [...prev, ...outputs.map((o) => o.token)]);
           setRawEntropies((prev) => [...prev, ...outputs.map((o) => o.rawEntropyBits)]);
           setTempEntropies((prev) => [...prev, ...outputs.map((o) => o.tempEntropyBits)]);
           const lastOut = outputs[outputs.length - 1];
@@ -515,12 +523,7 @@ export function DreamLabPanel({
     try {
       const history = [...seedTokens, ...generated];
       const out = await runDreamSingleStep(dataset, history, generated, temperature, topK, rngRef.current);
-      setGenerated((prev) => {
-        const next = [...prev, out.token];
-        const cyc = detectRepetitionCycle(next);
-        if (cyc) setCycleInfo((old) => old ?? cyc);
-        return next;
-      });
+      setGenerated((prev) => [...prev, out.token]);
       setRawEntropies((prev) => [...prev, out.rawEntropyBits]);
       setTempEntropies((prev) => [...prev, out.tempEntropyBits]);
       setLastProbs(out.effectiveProbs);
@@ -533,6 +536,12 @@ export function DreamLabPanel({
       setStatusError(err instanceof Error ? err.message : "Ошибка шага ONNX");
     }
   };
+
+  useEffect(() => {
+    if (generated.length === 0) return;
+    const cyc = detectRepetitionCycle(generated);
+    if (cyc) setCycleInfo((old) => old ?? cyc);
+  }, [generated]);
 
   // Метрики совпадения с ground_truth
   const matchStats = useMemo(() => {
@@ -572,7 +581,7 @@ export function DreamLabPanel({
   const currentEntropy = rawEntropies.length > 0 ? rawEntropies[rawEntropies.length - 1] : shannonLimit;
   const tokPerSec = elapsedMs > 50 && generated.length > 0 ? (generated.length / (elapsedMs / 1000)).toFixed(1) : "—";
 
-  const plotlyColors = getPlotlyColors(theme);
+  const plotlyColors = useMemo(() => getPlotlyColors(theme), [theme]);
 
   // Данные для научного графика под прибором (Plotly)
   const chartData = useMemo((): Data[] => {
@@ -625,7 +634,7 @@ export function DreamLabPanel({
       });
     }
     return traces;
-  }, [rawEntropies, shannonLimit, vocabSize, hasGroundTruth, generated, groundTruth, plotlyColors]);
+  }, [rawEntropies, shannonLimit, vocabSize, hasGroundTruth, generated, groundTruth, plotlyColors, theme]);
 
   const chartLayout = useMemo((): Partial<Layout> => {
     return {
@@ -1027,7 +1036,7 @@ export function DreamLabPanel({
                 {seedTokens.map(formatTok).join("")}
               </span>
               <span className="mx-1.5 border-l border-[var(--dev-signal)] pl-1.5 text-[10px] text-[var(--dev-signal)]">
-                Сон →
+                Rollout →
               </span>
               {generated.length === 0 ? (
                 <span className="text-[var(--device-ink-muted)]">ожидание запуска…</span>
@@ -1042,9 +1051,9 @@ export function DreamLabPanel({
                       onClick={() => trig && setSelectedTriggerStep(i)}
                       title={
                         trig
-                          ? `Само-триггер шаг #${i + 1}: правило ${trig.expected}, сон ${trig.chosen}`
+                          ? `Само-триггер шаг #${i + 1}: правило ${trig.expected}, rollout ${trig.chosen}`
                           : hasGroundTruth && i < groundTruth.length
-                            ? `Шаг ${i + 1}: сон ${formatTok(tok)} / факт ${formatTok(groundTruth[i])}`
+                            ? `Шаг ${i + 1}: rollout ${formatTok(tok)} / факт ${formatTok(groundTruth[i])}`
                             : `Шаг ${i + 1}`
                       }
                       className={`inline-block px-[0.5px] ${
@@ -1065,7 +1074,7 @@ export function DreamLabPanel({
             {/* Мини-индикатор вероятностей последнего шага */}
             <div className="space-y-1">
               <div className="flex items-center justify-between font-mono text-[10px] text-[var(--device-ink-muted)]">
-                <span>Мысль модели на текущем шаге P_τ(d)</span>
+                <span>Вероятности шага P_τ(d)</span>
                 <span>
                   {tempEntropies.length > 0
                     ? `H_τ = ${tempEntropies[tempEntropies.length - 1].toFixed(2)} бит`
@@ -1119,14 +1128,14 @@ export function DreamLabPanel({
                 disabled={generated.length === 0}
                 onClick={() =>
                   onSendToPiano({
-                    label: `Сон ${dataset} (τ=${temperature.toFixed(2)})`,
+                    label: `Rollout ${dataset} (τ=${temperature.toFixed(2)})`,
                     digits: fullDreamStream,
                     mask: dataset === "csprng_backdoor" ? triggerMaskForPiano : null,
                   })
                 }
-                className="rounded-[4px] border border-[var(--device-rule-strong)] bg-[var(--device-well)] px-3 py-1.5 font-sans text-xs font-medium text-[var(--device-ink)] hover:border-[var(--dev-signal)] disabled:opacity-40"
+                className="btn-device rounded-[4px] border border-[var(--device-rule-strong)] bg-[var(--device-well)] px-3 py-1.5 font-sans text-xs font-medium text-[var(--device-ink)] hover:border-[var(--dev-signal)] disabled:opacity-40"
               >
-                Послушать сон на Пианино π
+                В аудиостенд
               </button>
             </div>
           </div>

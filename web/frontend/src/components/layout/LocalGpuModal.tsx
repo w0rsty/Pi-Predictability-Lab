@@ -108,9 +108,9 @@ export function LocalGpuModal({
             <div className="font-sans text-xs font-medium text-[var(--ink-muted)]">
               Локальный вычислительный мост
             </div>
-            <h1 id="gpu-modal-title" className="mt-1 font-serif text-xl font-medium text-[var(--ink)]">
+            <h2 id="gpu-modal-title" className="mt-1 font-sans text-xl font-semibold tracking-tight text-[var(--ink)]">
               Подключение локального GPU-сервера
-            </h1>
+            </h2>
           </div>
           <button
             type="button"

@@ -1,6 +1,5 @@
-import { useEffect, useRef } from "react";
-import { BookOpen, Compass, Moon, Sun } from "lucide-react";
-import { motion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
+import { BookOpen, Check, Compass, Link2, Monitor, Moon, Sun } from "lucide-react";
 import type { GpuConnectionStatus } from "../../hooks/useLocalGpu";
 import type { HealthResponse, TabId, ThemeMode } from "../../types/lab";
 import { animateContinuousOrbit, animateSpinOnce } from "../../utils/animeMotion";
@@ -10,6 +9,8 @@ interface NavbarProps {
   onSelectTab: (tab: TabId) => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  presentationMode?: boolean;
+  onTogglePresentation?: () => void;
   gpuStatus: GpuConnectionStatus;
   gpuHealth: HealthResponse | null;
   onOpenGpuModal: () => void;
@@ -33,12 +34,15 @@ export function Navbar({
   onSelectTab,
   theme,
   onToggleTheme,
+  presentationMode = false,
+  onTogglePresentation,
   gpuStatus,
   gpuHealth,
   onOpenGpuModal,
   onStartTour,
   onOpenGlossary,
 }: NavbarProps) {
+  const [linkCopied, setLinkCopied] = useState(false);
   const isConnected = gpuStatus === "connected" && gpuHealth !== null;
   const gpuLabel = isConnected
     ? gpuHealth.gpu_name.replace("NVIDIA GeForce ", "")
@@ -108,6 +112,7 @@ export function Navbar({
               <button
                 key={tab.id}
                 type="button"
+                aria-current={active ? "page" : undefined}
                 onClick={() => onSelectTab(tab.id)}
                 className={`relative flex h-full shrink-0 items-center font-sans text-[12px] font-medium transition-colors sm:text-[13px] ${
                   active
@@ -117,11 +122,7 @@ export function Navbar({
               >
                 <span>{tab.label}</span>
                 {active && (
-                  <motion.span
-                    layoutId="nav-underline"
-                    transition={{ type: "spring", stiffness: 460, damping: 36 }}
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--sig-h1)]"
-                  />
+                  <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--sig-h1)]" />
                 )}
               </button>
             );
@@ -138,7 +139,7 @@ export function Navbar({
                 onStartTour();
               }}
               aria-label="Экскурсия по лаборатории"
-              title="Интерактивная экскурсия по лаборатории (9 актов)"
+              title="Интерактивная экскурсия по лаборатории (9 шагов)"
               className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--rule-strong)] px-2 py-1 font-sans text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--sig-h1)] hover:text-[var(--sig-h1)]"
             >
               <Compass ref={compassRef} className="h-3.5 w-3.5 text-[var(--sig-h1)]" />
@@ -189,6 +190,51 @@ export function Navbar({
 
           <span className="h-4 w-px bg-[var(--rule)]" aria-hidden="true" />
 
+          {onTogglePresentation && (
+            <button
+              type="button"
+              onClick={onTogglePresentation}
+              data-testid="projector-toggle-btn"
+              aria-pressed={presentationMode}
+              title={
+                presentationMode
+                  ? "Выключить режим доклада / проектора (обычный масштаб)"
+                  : "Режим доклада / проектора (крупный масштаб 112.5%)"
+              }
+              className={`inline-flex h-7 items-center gap-1 rounded-[4px] border px-1.5 font-sans text-[11px] font-medium transition-colors ${
+                presentationMode
+                  ? "border-[var(--sig-h1)] bg-[var(--bg-alt)] text-[var(--sig-h1)]"
+                  : "border-transparent text-[var(--ink-2)] hover:border-[var(--rule-strong)] hover:text-[var(--ink)]"
+              }`}
+            >
+              <Monitor className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Проектор</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(window.location.href);
+                setLinkCopied(true);
+                window.setTimeout(() => setLinkCopied(false), 1600);
+              } catch {
+                // игнорируем ограничения буфера
+              }
+            }}
+            data-testid="copy-deeplink-btn"
+            aria-label="Скопировать прямую ссылку на текущий раздел"
+            title="Скопировать ссылку на открытый раздел / вкладку"
+            className="flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--ink-2)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"
+          >
+            {linkCopied ? (
+              <Check className="h-3.5 w-3.5 text-[var(--sig-gpu)]" />
+            ) : (
+              <Link2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -198,10 +244,10 @@ export function Navbar({
             data-testid="theme-toggle-btn"
             aria-label={
               theme === "light"
-                ? "Переключить на тёмную тему Warm Basalt"
-                : "Переключить на светлую тему Archival Desk"
+                ? "Переключить на тёмную тему (Dark Workbench)"
+                : "Переключить на светлую тему (Field Desk)"
             }
-            title={theme === "light" ? "Тёмная тема (Warm Basalt)" : "Светлая тема (Archival Desk)"}
+            title={theme === "light" ? "Тёмная тема (Dark Workbench)" : "Светлая тема (Field Desk)"}
             className="flex h-7 w-7 items-center justify-center text-[var(--ink-2)] transition-colors hover:text-[var(--ink)]"
           >
             <span ref={themeIconRef} className="inline-flex items-center justify-center">

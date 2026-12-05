@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-declare module "plotly.js-cartesian-dist-min" {
+declare module "plotly.js-dist-min" {
   import type Plotly from "plotly.js";
   const mod: typeof Plotly & { default?: typeof Plotly };
   export default mod;

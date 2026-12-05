@@ -45,6 +45,7 @@ export function ArenaDebrief({
   const [copied, setCopied] = useState(false);
 
   const summary = useMemo(() => {
+    if (records.length === 0) return null;
     const human = summarizeHuman(records, radix);
     const tf = summarizeModel("DigitTransformer", records, radix, (r) => r.transformer)!;
     const gru = summarizeModel("DigitGRU", records, radix, (r) => r.gru);
@@ -111,6 +112,7 @@ export function ArenaDebrief({
   const shannonLimit = Math.log2(radix);
 
   const handleCopyProtocol = async () => {
+    if (!summary) return;
     const md = buildMarkdownProtocol(
       modeLabel,
       trueDataset,
@@ -132,6 +134,8 @@ export function ArenaDebrief({
     ((trueDataset === "true_pi" && blindVerdict === "H0") ||
       (trueDataset !== "true_pi" && blindVerdict === "H1"));
 
+  if (!summary || records.length === 0) return null;
+
   return (
     <section data-testid="arena-debrief" className="space-y-10 border-t border-[var(--rule)] pt-10">
       {/* Вывод по результатам партии прямо на бумаге */}
@@ -144,7 +148,7 @@ export function ArenaDebrief({
             </span>
           )}
         </div>
-        <h2 className="font-serif text-2xl font-medium tracking-tight text-[var(--ink)]">
+        <h2 className="font-sans text-2xl font-semibold tracking-tight text-[var(--ink)]">
           Статистический разбор партии
         </h2>
         <p className="max-w-4xl text-sm leading-relaxed text-[var(--ink-2)]">
@@ -212,7 +216,7 @@ export function ArenaDebrief({
       {/* График Plotly прямо на бумаге */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-serif text-lg font-medium text-[var(--ink)]">
+          <h3 className="font-sans text-lg font-semibold tracking-tight text-[var(--ink)]">
             Динамика по ходу партии
           </h3>
           <div className="flex items-center gap-4 border-b border-[var(--rule)] font-sans text-xs font-medium">
@@ -307,7 +311,9 @@ export function ArenaDebrief({
           {records.map((rec, i) => {
             const active = inspectIdx === i;
             const aiHit = rec.round.transformer.pred === rec.round.target;
-            return (
+            if (!summary || records.length === 0) return null;
+
+  return (
               <button
                 key={rec.round.id}
                 type="button"

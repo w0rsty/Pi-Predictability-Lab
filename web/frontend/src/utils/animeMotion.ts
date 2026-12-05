@@ -1,4 +1,4 @@
-import { animate, createTimeline, stagger, svg, text, type TargetsParam } from "animejs";
+import { animate, createTimeline, stagger, svg, text, utils, type TargetsParam } from "animejs";
 
 // Проверка системного режима сниженного движения
 export function prefersReducedMotion(): boolean {
@@ -97,6 +97,7 @@ export function animateCounter(
   });
   return () => {
     anim.revert();
+    el.textContent = format(to);
   };
 }
 
@@ -115,13 +116,14 @@ export function animateTabEnter(el: HTMLElement | null | undefined): () => void 
   };
 }
 
-// Одноразовое вращение иконки/эмблемы на заданный угол
+// Одноразовое вращение иконки/эмблемы на заданный угол (со сбросом прошлых анимаций)
 export function animateSpinOnce(
   target: TargetsParam | null | undefined,
   deg = 360,
   duration = 560,
 ): () => void {
   if (!target || prefersReducedMotion()) return () => {};
+  utils.remove(target);
   const anim = animate(target, {
     rotate: `+=${deg}`,
     scale: [0.82, 1.08, 1],
@@ -150,23 +152,10 @@ export function animateContinuousOrbit(
   };
 }
 
-// Тактильный импульс с разворотом для тумблера головы внимания
-export function animateSwitchPulse(target: TargetsParam | null | undefined): () => void {
-  if (!target || prefersReducedMotion()) return () => {};
-  const anim = animate(target, {
-    scale: [1, 0.88, 1.05, 1],
-    rotate: [0, -4, 2, 0],
-    duration: 340,
-    ease: "outBack",
-  });
-  return () => {
-    anim.revert();
-  };
-}
-
-// Механическое нажатие клавиши (Пианино π и Арена)
+// Механическое нажатие клавиши (Аудиостенд и Арена)
 export function animateKeyPress(target: TargetsParam | null | undefined): () => void {
   if (!target || prefersReducedMotion()) return () => {};
+  utils.remove(target);
   const anim = animate(target, {
     translateY: [0, 7, -1, 0],
     scale: [1, 0.92, 1.03, 1],
@@ -319,5 +308,19 @@ export function animateHeroEntrance(
   return () => {
     tl.revert();
     cleanups.forEach((fn) => fn());
+  };
+}
+
+// Быстрый переход между модулями настольного стенда (плоттер / аудиостенд / утечка)
+export function animateWorkbenchSwitch(el: HTMLElement | null | undefined): () => void {
+  if (!el || prefersReducedMotion()) return () => {};
+  const anim = animate(el, {
+    opacity: [0, 1],
+    translateY: [10, 0],
+    duration: 260,
+    ease: "outQuart",
+  });
+  return () => {
+    anim.revert();
   };
 }

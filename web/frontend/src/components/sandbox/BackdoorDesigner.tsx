@@ -663,9 +663,9 @@ export function BackdoorDesigner({
       <button
         type="button"
         onClick={() => onSendToPiano({ label: ruleLabel, digits: generated.digits, mask: generated.mask })}
-        className="w-full rounded-[4px] border border-[var(--rule-strong)] bg-transparent px-3 py-1.5 font-sans text-xs font-medium text-[var(--ink)] hover:border-[var(--ink)]"
+        className="btn-tactile w-full rounded-[4px] border border-[var(--rule-strong)] bg-transparent px-3 py-1.5 font-sans text-xs font-medium text-[var(--ink)] hover:border-[var(--ink)]"
       >
-        Отправить поток в Пианино π (колокольчик на триггерах)
+        Отправить поток в аудиостенд (TRIG на триггерах)
       </button>
     </div>
   );

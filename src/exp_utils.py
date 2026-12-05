@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pandas as pd
 import torch
 
 from src.baselines import PPMCompressor, _encode_markov_states
@@ -127,6 +126,14 @@ def free_gpu() -> None:
         torch.cuda.empty_cache()
 
 
+def infer_cnn_norm_type_from_state_dict(state_dict: dict[str, Any]) -> str:
+    """Определяет тип нормализации (batchnorm/layernorm) старого или нового чекпойнта DigitCNN."""
+    for key in state_dict:
+        if key.endswith(("running_mean", "running_var", "num_batches_tracked")):
+            return "batchnorm"
+    return "layernorm"
+
+
 @torch.no_grad()
 def predict_and_benchmark(
     arch: str,
@@ -152,10 +159,13 @@ def predict_and_benchmark(
         pin_memory=(device.type == "cuda"),
         seed=seed,
     )
-    model = build_model(arch=arch, radix=radix, window_size=window_size, size_tier=size_tier)
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
     raw_sd = ckpt["model_state_dict"] if isinstance(ckpt, dict) and "model_state_dict" in ckpt else ckpt
     sd, remapped = remap_legacy_state_dict(raw_sd)
+    extra_kwargs: dict[str, Any] = {}
+    if arch.lower().strip() == "cnn":
+        extra_kwargs["norm_type"] = infer_cnn_norm_type_from_state_dict(sd)
+    model = build_model(arch=arch, radix=radix, window_size=window_size, size_tier=size_tier, **extra_kwargs)
     model.load_state_dict(sd)
     model = model.to(device).eval()
 

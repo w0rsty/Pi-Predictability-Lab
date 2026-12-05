@@ -48,6 +48,9 @@ export function RandomWalkCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [preset, setPreset] = useState<WalkPresetKey>("true_pi");
   const [speed, setSpeed] = useState<number>(18);
+  const [zoom, setZoom] = useState<number>(1.0);
+  const [showPiGhost, setShowPiGhost] = useState<boolean>(true);
+  const [showSqrtN, setShowSqrtN] = useState<boolean>(true);
   const [isPlaying, setIsPlaying] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
       return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -55,6 +58,17 @@ export function RandomWalkCanvas({
     return true;
   });
   const [cursor, setCursor] = useState<number>(220);
+  const [resetNonce, setResetNonce] = useState<number>(0);
+  const lastUiSyncRef = useRef<number>(0);
+  const zoomRef = useRef<number>(1.0);
+  const panRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+  });
 
   const activeSeq = useMemo(() => {
     if (customSequence) return customSequence;
@@ -89,20 +103,45 @@ export function RandomWalkCanvas({
     return { pts, count: n };
   }, [activeSeq]);
 
+  const piPoints = useMemo(() => {
+    const piDigits = samples?.true_pi?.digits;
+    if (!piDigits || (!customSequence && preset === "true_pi")) return null;
+    const n = Math.min(piDigits.length, points.count);
+    const pts = new Float32Array((n + 1) * 2);
+    let x = 0;
+    let y = 0;
+    pts[0] = 0;
+    pts[1] = 0;
+    const stepAngle = (2 * Math.PI) / 10;
+    for (let i = 0; i < n; i++) {
+      const ang = piDigits[i] * stepAngle - Math.PI / 2;
+      x += Math.cos(ang);
+      y += Math.sin(ang);
+      pts[(i + 1) * 2] = x;
+      pts[(i + 1) * 2 + 1] = y;
+    }
+    return { pts, count: n };
+  }, [customSequence, points.count, preset, samples?.true_pi?.digits]);
+
   useEffect(() => {
-    setCursor(Math.min(180, points.count));
+    const nextCursor = Math.min(180, points.count);
+    cursorRef.current = nextCursor;
+    setCursor(nextCursor);
   }, [points.count, preset, customSequence]);
 
   const cursorRef = useRef<number>(cursor);
-  cursorRef.current = cursor;
   const camRef = useRef({ minX: -6, maxX: 6, minY: -6, maxY: 6 });
 
   useEffect(() => {
     camRef.current = { minX: -5, maxX: 5, minY: -5, maxY: 5 };
+    panRef.current = { x: 0, y: 0 };
+    zoomRef.current = 1.0;
+    setZoom(1.0);
   }, [preset, customSequence]);
 
   useEffect(() => {
     let rafId = 0;
+    let resizeRaf = 0;
     let lastTime = performance.now();
 
     const draw = (now: number) => {
@@ -112,14 +151,17 @@ export function RandomWalkCanvas({
       if (isPlaying) {
         const next = cursorRef.current + speed * dt * 3.5;
         cursorRef.current = next >= points.count ? 12 : next;
-        setCursor(Math.floor(cursorRef.current));
+        if (now - lastUiSyncRef.current >= 100) {
+          lastUiSyncRef.current = now;
+          setCursor(Math.floor(cursorRef.current));
+        }
       }
 
       const canvas = canvasRef.current;
       const box = containerRef.current;
       if (canvas && box) {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const w = box.clientWidth;
+        const w = Math.max(1, box.clientWidth);
         const h = height;
         if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
           canvas.width = Math.floor(w * dpr);
@@ -154,9 +196,9 @@ export function RandomWalkCanvas({
 
           const spanX = Math.max(4, cam.maxX - cam.minX);
           const spanY = Math.max(4, cam.maxY - cam.minY);
-          const scale = Math.min((w - 32) / spanX, (h - 32) / spanY);
-          const cx = w / 2 - ((cam.minX + cam.maxX) / 2) * scale;
-          const cy = h / 2 - ((cam.minY + cam.maxY) / 2) * scale;
+          const scale = (Math.min((w - 32) / spanX, (h - 32) / spanY)) * zoomRef.current;
+          const cx = w / 2 - ((cam.minX + cam.maxX) / 2) * scale + panRef.current.x;
+          const cy = h / 2 - ((cam.minY + cam.maxY) / 2) * scale + panRef.current.y;
 
           // Прибор всегда в тёмном утопленном экране (#121110 / #080707)
           ctx.strokeStyle = "rgba(239, 233, 222, 0.08)";
@@ -167,6 +209,46 @@ export function RandomWalkCanvas({
           ctx.moveTo(0, cy);
           ctx.lineTo(w, cy);
           ctx.stroke();
+
+          // Теоретический радиус Рэлея √N для случайного блуждания
+          if (showSqrtN && drawN >= 4) {
+            const rayleighRadius = Math.sqrt(drawN) * scale;
+            if (rayleighRadius >= 6 && rayleighRadius <= Math.max(w, h) * 2) {
+              ctx.save();
+              ctx.strokeStyle = "rgba(239, 233, 222, 0.20)";
+              ctx.lineWidth = 1;
+              ctx.setLineDash([4, 4]);
+              ctx.beginPath();
+              ctx.arc(cx, cy, rayleighRadius, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.restore();
+            }
+          }
+
+          // Полупрозрачная фоновая траектория эталона π для наглядного сравнения
+          if (showPiGhost && piPoints) {
+            const ghostN = Math.min(drawN, piPoints.count);
+            if (ghostN >= 2) {
+              ctx.strokeStyle = "rgba(94, 158, 168, 0.30)";
+              ctx.lineWidth = 1.15;
+              ctx.beginPath();
+              ctx.moveTo(cx + piPoints.pts[0] * scale, cy + piPoints.pts[1] * scale);
+              for (let i = 1; i <= ghostN; i++) {
+                ctx.lineTo(cx + piPoints.pts[i * 2] * scale, cy + piPoints.pts[i * 2 + 1] * scale);
+              }
+              ctx.stroke();
+
+              const gx = cx + piPoints.pts[ghostN * 2] * scale;
+              const gy = cy + piPoints.pts[ghostN * 2 + 1] * scale;
+              ctx.fillStyle = "rgba(126, 178, 187, 0.72)";
+              ctx.beginPath();
+              ctx.arc(gx, gy, 2.2, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.font = "10px 'JetBrains Mono', monospace";
+              ctx.fillText("π", gx + 5, gy - 4);
+            }
+          }
 
           ctx.strokeStyle = "rgba(239, 233, 222, 0.16)";
           ctx.beginPath();
@@ -281,12 +363,45 @@ export function RandomWalkCanvas({
     };
 
     rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
-  }, [activeSeq.mask, customSequence, height, isPlaying, points, preset, speed, theme]);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+      ro = new ResizeObserver(() => {
+        if (!isPlaying && !resizeRaf) {
+          resizeRaf = requestAnimationFrame((ts) => {
+            resizeRaf = 0;
+            draw(ts);
+          });
+        }
+      });
+      ro.observe(containerRef.current);
+    }
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      ro?.disconnect();
+    };
+  }, [
+    activeSeq.mask,
+    customSequence,
+    height,
+    isPlaying,
+    piPoints,
+    points,
+    preset,
+    resetNonce,
+    showPiGhost,
+    showSqrtN,
+    speed,
+    theme,
+    zoom,
+  ]);
 
   const activePresetMeta = PRESETS.find((p) => p.key === preset);
-  const curX = points.pts[Math.min(cursor, points.count) * 2]?.toFixed(1) ?? "0.0";
-  const curY = points.pts[Math.min(cursor, points.count) * 2 + 1]?.toFixed(1) ?? "0.0";
+  const clampedCur = Math.min(cursor, points.count);
+  const curXVal = points.pts[clampedCur * 2] ?? 0;
+  const curYVal = points.pts[clampedCur * 2 + 1] ?? 0;
+  const curR = Math.hypot(curXVal, curYVal).toFixed(1);
+  const sqrtN = Math.sqrt(Math.max(1, clampedCur)).toFixed(1);
 
   const presetButtons = !customSequence ? (
     <div className="flex flex-wrap gap-1.5">
@@ -335,7 +450,7 @@ export function RandomWalkCanvas({
               />
             </div>
             <div className="font-mono text-[11px] tabular-nums text-[var(--device-ink-2)]">
-              ({curX}, {curY}) · {cursor}/{points.count}
+              R = {curR} · √N = {sqrtN} · {cursor}/{points.count}
             </div>
           </div>
 
@@ -347,7 +462,43 @@ export function RandomWalkCanvas({
 
           <div
             ref={containerRef}
-            className="hardware-well relative w-full border-x-0 border-y-0"
+            onPointerDown={(e) => {
+              dragRef.current = {
+                active: true,
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: panRef.current.x,
+                origY: panRef.current.y,
+              };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (!dragRef.current.active) return;
+              panRef.current = {
+                x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
+                y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
+              };
+              if (!isPlaying) setResetNonce((n) => n + 1);
+            }}
+            onPointerUp={(e) => {
+              dragRef.current.active = false;
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              }
+            }}
+            onPointerCancel={() => {
+              dragRef.current.active = false;
+            }}
+            onWheel={(e) => {
+              if (!e.ctrlKey && !e.metaKey) return;
+              e.preventDefault();
+              const factor = e.deltaY < 0 ? 1.15 : 0.87;
+              const nextZ = Math.max(0.4, Math.min(6.0, Number((zoomRef.current * factor).toFixed(2))));
+              zoomRef.current = nextZ;
+              setZoom(nextZ);
+            }}
+            title="Перетащите для сдвига; Ctrl/⌘ + колесо для масштаба"
+            className="hardware-well relative w-full cursor-grab border-x-0 border-y-0 select-none active:cursor-grabbing"
             style={{ height }}
           >
             <canvas ref={canvasRef} className="block h-full w-full" />
@@ -357,7 +508,7 @@ export function RandomWalkCanvas({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--device-rule)] px-4 py-2.5">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setIsPlaying((v) => !v)}
@@ -370,7 +521,11 @@ export function RandomWalkCanvas({
                 type="button"
                 onClick={() => {
                   cursorRef.current = 12;
+                  panRef.current = { x: 0, y: 0 };
+                  zoomRef.current = 1.0;
+                  setZoom(1.0);
                   setCursor(12);
+                  setResetNonce((n) => n + 1);
                 }}
                 aria-label="Сбросить траекторию"
                 className="flex items-center gap-1 rounded-[4px] border border-[var(--device-rule)] px-2.5 py-1 font-sans text-xs text-[var(--device-ink-2)] transition-colors hover:text-[var(--device-ink)]"
@@ -378,19 +533,84 @@ export function RandomWalkCanvas({
                 <RotateCcw className="h-3.5 w-3.5" />
                 Сброс
               </button>
+              <div className="inline-flex items-center overflow-hidden rounded-[3px] border border-[var(--device-rule)] bg-[var(--device-well)] font-mono text-[11px]">
+                <button
+                  type="button"
+                  aria-label="Уменьшить масштаб плоттера"
+                  onClick={() => {
+                    const nextZ = Math.max(0.4, Number((zoomRef.current / 1.25).toFixed(2)));
+                    zoomRef.current = nextZ;
+                    setZoom(nextZ);
+                  }}
+                  className="px-2 py-0.5 text-[var(--device-ink-2)] hover:text-[var(--device-ink)]"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  aria-label="Сбросить масштаб 1:1"
+                  onClick={() => {
+                    panRef.current = { x: 0, y: 0 };
+                    zoomRef.current = 1.0;
+                    setZoom(1.0);
+                    setResetNonce((n) => n + 1);
+                  }}
+                  className="border-x border-[var(--device-rule)] px-2 py-0.5 text-[var(--device-ink)] hover:text-[var(--dev-signal)]"
+                >
+                  {zoom === 1 ? "1:1" : `${zoom.toFixed(1)}×`}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Увеличить масштаб плоттера"
+                  onClick={() => {
+                    const nextZ = Math.min(6.0, Number((zoomRef.current * 1.25).toFixed(2)));
+                    zoomRef.current = nextZ;
+                    setZoom(nextZ);
+                  }}
+                  className="px-2 py-0.5 text-[var(--device-ink-2)] hover:text-[var(--device-ink)]"
+                >
+                  +
+                </button>
+              </div>
             </div>
 
-            <label className="flex items-center gap-2.5 font-sans text-xs text-[var(--device-ink-2)]">
-              <span>Скорость</span>
-              <input
-                type="range"
-                min={4}
-                max={45}
-                value={speed}
-                onChange={(e) => setSpeed(Number(e.target.value))}
-                className="instrument-slider w-24"
-              />
-            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              {samples?.true_pi && (customSequence || preset !== "true_pi") && (
+                <button
+                  type="button"
+                  onClick={() => setShowPiGhost((v) => !v)}
+                  className={`rounded-[3px] border px-2 py-0.5 font-mono text-[11px] transition-all active:translate-y-[1px] ${
+                    showPiGhost
+                      ? "border-[var(--dev-h0)]/70 bg-[var(--device-well)] text-[var(--dev-h0)]"
+                      : "border-[var(--device-rule)] text-[var(--device-ink-muted)] hover:text-[var(--device-ink)]"
+                  }`}
+                >
+                  Эталон π
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowSqrtN((v) => !v)}
+                className={`rounded-[3px] border px-2 py-0.5 font-mono text-[11px] transition-all active:translate-y-[1px] ${
+                  showSqrtN
+                    ? "border-[var(--device-rule-strong)] bg-[var(--device-well)] text-[var(--device-ink)]"
+                    : "border-[var(--device-rule)] text-[var(--device-ink-muted)] hover:text-[var(--device-ink)]"
+                }`}
+              >
+                Кольцо √N
+              </button>
+              <label className="flex items-center gap-2 font-sans text-xs text-[var(--device-ink-2)]">
+                <span>Скорость</span>
+                <input
+                  type="range"
+                  min={4}
+                  max={45}
+                  value={speed}
+                  onChange={(e) => setSpeed(Number(e.target.value))}
+                  className="instrument-slider w-20"
+                />
+              </label>
+            </div>
           </div>
         </div>
 

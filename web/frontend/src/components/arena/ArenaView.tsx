@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePiSynth } from "../../hooks/usePiSynth";
 import type {
   ArenaDatasetId,
@@ -99,6 +99,7 @@ export function ArenaView({ theme, isGpuConnected, onFetchLiveSession }: ArenaVi
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [inspectIdx, setInspectIdx] = useState<number | null>(null);
   const [blindVerdict, setBlindVerdict] = useState<"H0" | "H1" | null>(null);
+  const sessionReqIdRef = useRef<number>(0);
 
   // Ленивая загрузка arena_rounds.json только при открытии Арены
   useEffect(() => {
@@ -125,6 +126,7 @@ export function ArenaView({ theme, isGpuConnected, onFetchLiveSession }: ArenaVi
 
   const startSession = useCallback(
     async (targetMode: ArenaModeId, useLive: boolean, useBrowserOnnx = preferBrowserOnnx) => {
+      const reqId = ++sessionReqIdRef.current;
       const cfg = ARENA_MODES.find((m) => m.id === targetMode) ?? ARENA_MODES[0];
       setCurrentIdx(0);
       setPhase("playing");
@@ -139,6 +141,7 @@ export function ArenaView({ theme, isGpuConnected, onFetchLiveSession }: ArenaVi
             dataset: targetMode,
             n_rounds: cfg.roundsCount,
           });
+          if (reqId !== sessionReqIdRef.current) return;
           setRounds(live.rounds);
           setTrueDataset(live.true_dataset);
           setRadix(live.radix);
@@ -148,14 +151,19 @@ export function ArenaView({ theme, isGpuConnected, onFetchLiveSession }: ArenaVi
         } catch {
           // Бесшовный фоллбэк
         } finally {
-          setLoadingSession(false);
+          if (reqId === sessionReqIdRef.current) {
+            setLoadingSession(false);
+          }
         }
       }
+
+      if (reqId !== sessionReqIdRef.current) return;
 
       if (useBrowserOnnx) {
         setLoadingSession(true);
         try {
           const liveOnnx = await generateBrowserOnnxArenaSession(targetMode, cfg.roundsCount, bank);
+          if (reqId !== sessionReqIdRef.current) return;
           if (liveOnnx.rounds.length > 0) {
             setRounds(liveOnnx.rounds);
             setTrueDataset(liveOnnx.trueDataset);
@@ -167,9 +175,13 @@ export function ArenaView({ theme, isGpuConnected, onFetchLiveSession }: ArenaVi
         } catch {
           // Фоллбэк на статический банк
         } finally {
-          setLoadingSession(false);
+          if (reqId === sessionReqIdRef.current) {
+            setLoadingSession(false);
+          }
         }
       }
+
+      if (reqId !== sessionReqIdRef.current) return;
 
       if (bank) {
         const sampled = sampleStaticRounds(bank, targetMode, cfg.roundsCount);
@@ -267,11 +279,11 @@ export function ArenaView({ theme, isGpuConnected, onFetchLiveSession }: ArenaVi
       {/* Открытая шапка прямо на тёплой архивной бумаге */}
       <div className="grid gap-3 border-b border-[var(--rule)] pb-4 md:grid-cols-[1fr_auto] md:items-end">
         <div>
-          <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--ink)] sm:text-4xl">
+          <h1 className="font-sans text-3xl font-semibold tracking-tight text-[var(--ink)] sm:text-4xl">
             Арена: человек против нейросети
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--ink-2)]">
-            Одновременное предсказание следующего символа против DigitTransformer и PPM-C на
+            Одновременное предсказание следующего символа рядом с DigitTransformer и PPM-C на
             реальных тестовых окнах.
           </p>
         </div>

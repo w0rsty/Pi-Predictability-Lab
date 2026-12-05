@@ -1,4 +1,8 @@
 model,task,dataset,n_classes,state,n_train,n_test,probe_acc,wilson_ci_low,wilson_ci_high,balanced_acc,f1_macro,f1_pos,pr_auc,majority_baseline,chance_baseline,mcnemar_vs_untrained_p
+RawOneHot,e_cf_phase,e_cf,3,RawOneHot,8000,1936,1.0,0.99802,1.0,1.0,1.0,,,0.636364,0.333333,
+RawOneHot,champ_pos,champernowne,6,RawOneHot,8000,1936,0.678202,0.657057,0.698642,0.6782,0.67819,,,0.166839,0.166667,
+RawOneHot,champ_carry,champernowne,2,RawOneHot,8000,1936,1.0,0.99802,1.0,1.0,1.0,1.0,1.0,0.983471,0.5,
+RawOneHot,rat97_phase,rational_1_97,96,RawOneHot,8000,1872,1.0,0.997952,1.0,1.0,1.0,,,0.010684,0.010417,
 DigitGRU,e_cf_phase,e_cf,3,Trained,8000,1936,1.0,0.99802,1.0,1.0,1.0,,,0.636364,0.333333,1.000000
 DigitGRU,e_cf_phase,e_cf,3,Untrained,8000,1936,1.0,0.99802,1.0,1.0,1.0,,,0.636364,0.333333,
 DigitGRU,champ_pos,champernowne,6,Trained,8000,1936,0.869318,0.85357,0.883604,0.869402,0.868328,,,0.166839,0.166667,5.9130e-198
@@ -7,11 +11,11 @@ DigitGRU,champ_carry,champernowne,2,Trained,8000,1936,0.999483,0.99708,0.999909,
 DigitGRU,champ_carry,champernowne,2,Untrained,8000,1936,0.980888,0.973769,0.986103,0.882747,0.782469,0.574713,0.661197,0.983471,0.5,
 DigitGRU,rat97_phase,rational_1_97,96,Trained,8000,1872,1.0,0.997952,1.0,1.0,1.0,,,0.010684,0.010417,1.000000
 DigitGRU,rat97_phase,rational_1_97,96,Untrained,8000,1872,1.0,0.997952,1.0,1.0,1.0,,,0.010684,0.010417,
-DigitTransformer,e_cf_phase,e_cf,3,Trained,8000,1936,1.0,0.99802,1.0,1.0,1.0,,,0.636364,0.333333,1.000000
-DigitTransformer,e_cf_phase,e_cf,3,Untrained,8000,1936,1.0,0.99802,1.0,1.0,1.0,,,0.636364,0.333333,
-DigitTransformer,champ_pos,champernowne,6,Trained,8000,1936,0.651343,0.629835,0.672252,0.651581,0.65226,,,0.166839,0.166667,2.1095e-77
-DigitTransformer,champ_pos,champernowne,6,Untrained,8000,1936,0.46126,0.439154,0.483521,0.461347,0.481512,,,0.166839,0.166667,
-DigitTransformer,champ_carry,champernowne,2,Trained,8000,1936,0.989669,0.984097,0.993303,0.702862,0.779995,0.565217,0.801257,0.983471,0.5,0.541256
-DigitTransformer,champ_carry,champernowne,2,Untrained,8000,1936,0.987603,0.98162,0.991655,0.655725,0.724138,0.454545,0.828471,0.983471,0.5,
+DigitTransformer,e_cf_phase,e_cf,3,Trained,8000,1936,1.0,0.99802,1.0,1.0,1.0,,,0.636364,0.333333,0.062500
+DigitTransformer,e_cf_phase,e_cf,3,Untrained,8000,1936,0.997417,0.993968,0.998896,0.995942,0.995608,,,0.636364,0.333333,
+DigitTransformer,champ_pos,champernowne,6,Trained,8000,1936,0.651343,0.629835,0.672252,0.651581,0.65226,,,0.166839,0.166667,1.7113e-21
+DigitTransformer,champ_pos,champernowne,6,Untrained,8000,1936,0.548037,0.525795,0.57009,0.548279,0.555781,,,0.166839,0.166667,
+DigitTransformer,champ_carry,champernowne,2,Trained,8000,1936,0.989669,0.984097,0.993303,0.702862,0.779995,0.565217,0.801257,0.983471,0.5,7.6294e-05
+DigitTransformer,champ_carry,champernowne,2,Untrained,8000,1936,0.99845,0.995454,0.999473,0.968487,0.975797,0.952381,0.996177,0.983471,0.5,
 DigitTransformer,rat97_phase,rational_1_97,96,Trained,8000,1872,1.0,0.997952,1.0,1.0,1.0,,,0.010684,0.010417,1.000000
 DigitTransformer,rat97_phase,rational_1_97,96,Untrained,8000,1872,1.0,0.997952,1.0,1.0,1.0,,,0.010684,0.010417,

@@ -6,8 +6,8 @@
 
 - `web/export_static_data.py` — собирает канонический `web/frontend/public/data/lab_data.json` напрямую из `results/01..07/*.csv`, `*.json` и реальных фрагментов из `data/`, а также вызывает `export_arena_data.py` и `export_dream_seeds.py`.
 - `web/export_onnx_models.py` — экспортирует 4 модели `DigitTransformer` (`true_pi`, `csprng_backdoor`, `champernowne`, `e_cf`) в формат ONNX (opset 17) для автономного инференса в браузере через `onnxruntime-web` (WASM SIMD).
-- `web/frontend/` — клиент на Vite + React 19 + TypeScript + Tailwind CSS v4 + Plotly.js + KaTeX + `onnxruntime-web` + Web Audio API («Пианино $\pi$») + Canvas 2D Random Walk.
-- `web/server.py` и `web/services/` — асинхронный локальный мост на `127.0.0.1:8000` (AST-парсер `mpmath` без `eval()`, `PPM-C`, живой инференс PyTorch, экспресс-обучение детектора закладок, «Сны нейросети» и многоголовая абляция на чекпойнтах из `runs/`).
+- `web/frontend/` — клиент на Vite + React 19 + TypeScript + Tailwind CSS v4 + Plotly.js + KaTeX + `onnxruntime-web` (через выделенный Web Worker) + браузерный `PPM-C (o≤6)` + Аудиостенд (Web Audio API) + Canvas 2D Random Walk.
+- `web/server.py` и `web/services/` — асинхронный локальный мост на `127.0.0.1:8000` (AST-парсер `mpmath` без `eval()`, `PPM-C`, живой инференс PyTorch, экспресс-обучение детектора закладок, автогенерация (Rollout) и многоголовая абляция на чекпойнтах из `runs/`).
 
 ## 1. Единый локальный запуск (витрина + GPU-мост)
 
@@ -55,7 +55,7 @@ python web/export_onnx_models.py
   ./connect_gpu.sh --open          # Linux / macOS
   connect_gpu.bat --open           # Windows
   ```
-  Оркестратор сам поднимает `uvicorn`, генерирует `LAB_API_TOKEN`, выбирает доступный провайдер (`tailscale` -> `tuna --cors` -> `cloudflared` -> `ngrok` -> `ssh localhost.run`), проверяет реальный CORS `OPTIONS` + JSON `/api/health` и открывает Magic Link вида `https://.../#gpu=<URL>&token=<TOKEN>` (токен хранится во фрагменте `#`, очищается из адресной строки и сохраняется только в `sessionStorage`). При обрыве бесплатной сессии встроенный watchdog переподнимает туннель без перезагрузки весов в GPU.
+  Оркестратор сам поднимает `uvicorn`, генерирует `LAB_API_TOKEN`, выбирает доступный провайдер (`tailscale` -> `tuna` -> `cloudflared` -> `ngrok` -> `ssh localhost.run`), проверяет реальный CORS `OPTIONS` + JSON `/api/health` и открывает Magic Link вида `https://.../#gpu=<URL>&token=<TOKEN>` (токен хранится во фрагменте `#`, очищается из адресной строки и сохраняется только в `sessionStorage`). При обрыве бесплатной сессии встроенный watchdog переподнимает туннель без перезагрузки весов в GPU.
 - **Фоновый автозапуск при старте ОС (`systemd --user` / `LaunchAgent` / Windows `Startup`):**
   ```bash
   ./connect_gpu.sh --install-autostart   # установка и постоянный токен в bridge.env

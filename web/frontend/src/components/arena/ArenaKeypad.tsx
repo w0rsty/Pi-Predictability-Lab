@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { animateFlipGrid, animateKeyPress } from "../../utils/animeMotion";
+import { animateFlipGrid } from "../../utils/animeMotion";
 import { formatToken } from "../../utils/arenaStats";
 
 interface ArenaKeypadProps {
@@ -28,12 +28,6 @@ export function ArenaKeypad({
     if (!gridRef.current) return;
     return animateFlipGrid(gridRef.current.querySelectorAll("[data-arena-key]"), 28);
   }, [radix]);
-
-  useEffect(() => {
-    if (humanChoice === null || !gridRef.current) return;
-    const btn = gridRef.current.querySelector<HTMLElement>(`[data-arena-key='${humanChoice}']`);
-    return animateKeyPress(btn);
-  }, [humanChoice]);
 
   return (
     <div
@@ -69,8 +63,7 @@ export function ArenaKeypad({
             type="button"
             disabled={disabled}
             data-testid={`arena-key-${tok}`}
-            onClick={(e) => {
-              animateKeyPress(e.currentTarget);
+            onClick={() => {
               onSelect(tok);
             }}
             style={{

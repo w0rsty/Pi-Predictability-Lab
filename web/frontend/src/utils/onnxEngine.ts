@@ -1,4 +1,4 @@
-import * as ort from "onnxruntime-web/wasm";
+import type * as OrtType from "onnxruntime-web/wasm";
 
 export type OnnxModelKey = "true_pi" | "csprng_backdoor" | "champernowne" | "e_cf";
 
@@ -43,12 +43,17 @@ const MODEL_FILES: Record<OnnxModelKey, string> = {
   e_cf: "transformer_e_cf.onnx",
 };
 
+let ortPromise: Promise<typeof OrtType> | null = null;
 let envInitialized = false;
-const sessionCache = new Map<OnnxModelKey, Promise<ort.InferenceSession>>();
+const sessionCache = new Map<OnnxModelKey, Promise<OrtType.InferenceSession>>();
 const loadedKeys = new Set<OnnxModelKey>();
 const listeners = new Set<() => void>();
 
-function ensureOrtEnv(): string {
+async function getOrt(): Promise<typeof OrtType> {
+  if (!ortPromise) {
+    ortPromise = import("onnxruntime-web/wasm");
+  }
+  const ort = await ortPromise;
   const rawBase = import.meta.env.BASE_URL || "/";
   const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
   if (!envInitialized) {
@@ -57,7 +62,7 @@ function ensureOrtEnv(): string {
     ort.env.wasm.wasmPaths = `${base}ort/`;
     envInitialized = true;
   }
-  return base;
+  return ort;
 }
 
 function notifyListeners(): void {
@@ -73,13 +78,15 @@ export function getLoadedOnnxKeys(): OnnxModelKey[] {
   return Array.from(loadedKeys);
 }
 
-export async function loadOnnxModel(key: OnnxModelKey): Promise<ort.InferenceSession> {
+export async function loadOnnxModel(key: OnnxModelKey): Promise<OrtType.InferenceSession> {
   const existing = sessionCache.get(key);
   if (existing) return existing;
 
-  const base = ensureOrtEnv();
+  const rawBase = import.meta.env.BASE_URL || "/";
+  const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
   const modelUrl = `${base}models/${MODEL_FILES[key]}`;
   const promise = (async () => {
+    const ort = await getOrt();
     const res = await fetch(modelUrl);
     if (!res.ok) {
       throw new Error(`Не удалось загрузить ONNX-модель ${key} (HTTP ${res.status})`);
@@ -101,7 +108,8 @@ export async function loadOnnxModel(key: OnnxModelKey): Promise<ort.InferenceSes
   return promise;
 }
 
-function buildInputTensor(windows: number[][]): ort.Tensor {
+async function buildInputTensor(windows: number[][]): Promise<OrtType.Tensor> {
+  const ort = await getOrt();
   const batch = windows.length;
   const seqLen = 64;
   const arr = new BigInt64Array(batch * seqLen);
@@ -121,6 +129,95 @@ function extractTopLags(profile: number[], topK = 6): OnnxLagWeight[] {
   return items.slice(0, topK);
 }
 
+let workerInstance: Worker | null = null;
+let workerUnavailable = false;
+let nextWorkerReqId = 1;
+const pendingWorkerReqs = new Map<
+  number,
+  {
+    resolve: (data: unknown) => void;
+    reject: (err: Error) => void;
+    onProgress?: (done: number, total: number) => void;
+  }
+>();
+
+function resolveOriginBase(): string {
+  const raw = import.meta.env.BASE_URL || "/";
+  const norm = raw.endsWith("/") ? raw : `${raw}/`;
+  return typeof window !== "undefined" ? new URL(norm, window.location.origin).href : norm;
+}
+
+function getOnnxWorker(): Worker | null {
+  if (workerUnavailable || typeof Worker === "undefined") return null;
+  if (workerInstance) return workerInstance;
+  try {
+    const w = new Worker(new URL("./onnx.worker.ts", import.meta.url), { type: "module" });
+    w.onmessage = (ev: MessageEvent<{
+      id: number;
+      kind: "progress" | "result" | "error";
+      done?: number;
+      total?: number;
+      data?: unknown;
+      loadedKeys?: OnnxModelKey[];
+      message?: string;
+    }>) => {
+      const msg = ev.data;
+      const entry = pendingWorkerReqs.get(msg.id);
+      if (!entry) return;
+      if (msg.kind === "progress") {
+        entry.onProgress?.(msg.done ?? 0, msg.total ?? 0);
+        return;
+      }
+      pendingWorkerReqs.delete(msg.id);
+      if (msg.kind === "error") {
+        entry.reject(new Error(msg.message || "Ошибка ONNX Worker"));
+        return;
+      }
+      if (msg.loadedKeys) {
+        let changed = false;
+        for (const k of msg.loadedKeys) {
+          if (!loadedKeys.has(k)) {
+            loadedKeys.add(k);
+            changed = true;
+          }
+        }
+        if (changed) notifyListeners();
+      }
+      entry.resolve(msg.data);
+    };
+    w.onerror = () => {
+      workerUnavailable = true;
+      workerInstance = null;
+      for (const [id, entry] of pendingWorkerReqs) {
+        pendingWorkerReqs.delete(id);
+        entry.reject(new Error("Сбой ONNX Worker"));
+      }
+    };
+    workerInstance = w;
+    return w;
+  } catch {
+    workerUnavailable = true;
+    return null;
+  }
+}
+
+function callWorker<T>(
+  payload: Record<string, unknown>,
+  onProgress?: (done: number, total: number) => void,
+): Promise<T> {
+  const w = getOnnxWorker();
+  if (!w) return Promise.reject(new Error("Worker недоступен"));
+  const id = nextWorkerReqId++;
+  return new Promise<T>((resolve, reject) => {
+    pendingWorkerReqs.set(id, {
+      resolve: (data) => resolve(data as T),
+      reject,
+      onProgress,
+    });
+    w.postMessage({ id, baseUrl: resolveOriginBase(), ...payload });
+  });
+}
+
 export async function inferSingleWindow(
   key: OnnxModelKey,
   context64: number[]
@@ -128,8 +225,17 @@ export async function inferSingleWindow(
   if (context64.length !== 64) {
     throw new Error(`Ожидалось окно длиной 64, получено ${context64.length}`);
   }
+  if (!workerUnavailable && typeof Worker !== "undefined") {
+    try {
+      return await callWorker<OnnxSinglePrediction>({ op: "single", key, context64 });
+    } catch {
+      if (!workerUnavailable) {
+        // Fallback выполняется только при сбое инициализации Worker
+      }
+    }
+  }
   const session = await loadOnnxModel(key);
-  const inputTensor = buildInputTensor([context64]);
+  const inputTensor = await buildInputTensor([context64]);
   const outputs = await session.run({ tokens: inputTensor });
   try {
     const probsData = outputs.probs.data as Float32Array;
@@ -182,7 +288,7 @@ export async function inferSingleWindow(
   }
 }
 
-/** Быстрый авторегрессионный шаг для Снов нейросети (возвращает только probs и очищает WASM-тензоры). */
+/** Быстрый авторегрессионный шаг для автогенерации Rollout (возвращает только probs и очищает WASM-тензоры). */
 export async function inferNextProbsOnly(
   key: OnnxModelKey,
   context64: number[]
@@ -190,8 +296,15 @@ export async function inferNextProbsOnly(
   if (context64.length !== 64) {
     throw new Error(`Ожидалось окно длиной 64, получено ${context64.length}`);
   }
+  if (!workerUnavailable && typeof Worker !== "undefined") {
+    try {
+      return await callWorker<number[]>({ op: "probs", key, context64 });
+    } catch {
+      // Переходим на резервный путь в основном потоке
+    }
+  }
   const session = await loadOnnxModel(key);
-  const inputTensor = buildInputTensor([context64]);
+  const inputTensor = await buildInputTensor([context64]);
   const outputs = await session.run({ tokens: inputTensor });
   try {
     const probsData = outputs.probs.data as Float32Array;
@@ -217,6 +330,16 @@ export async function inferBatchWindows(
   const t0 = performance.now();
   const batchSize = options?.batchSize ?? 32;
   const baseOffset = options?.baseOffset ?? 64;
+  if (!workerUnavailable && typeof Worker !== "undefined") {
+    try {
+      return await callWorker<OnnxBatchResult>(
+        { op: "batch", key, windows, targets, batchSize, baseOffset },
+        options?.onProgress,
+      );
+    } catch {
+      // Резервный запуск в основном потоке
+    }
+  }
   const session = await loadOnnxModel(key);
 
   const total = windows.length;
@@ -228,40 +351,46 @@ export async function inferBatchWindows(
   for (let start = 0; start < total; start += batchSize) {
     const end = Math.min(total, start + batchSize);
     const slice = windows.slice(start, end);
-    const inputTensor = buildInputTensor(slice);
+    const inputTensor = await buildInputTensor(slice);
     const outputs = await session.run({ tokens: inputTensor });
-    const probsData = outputs.probs.data as Float32Array;
-    const attnData = outputs.attn_last.data as Float32Array;
+    try {
+      const probsData = outputs.probs.data as Float32Array;
+      const attnData = outputs.attn_last.data as Float32Array;
 
-    const vocab = Number(outputs.probs.dims[1] ?? 10);
-    const nLayers = Number(outputs.attn_last.dims[1] ?? 3);
-    const nHeads = Number(outputs.attn_last.dims[2] ?? 4);
-    const seqLen = Number(outputs.attn_last.dims[3] ?? 64);
+      const vocab = Number(outputs.probs.dims[1] ?? 10);
+      const nLayers = Number(outputs.attn_last.dims[1] ?? 3);
+      const nHeads = Number(outputs.attn_last.dims[2] ?? 4);
+      const seqLen = Number(outputs.attn_last.dims[3] ?? 64);
 
-    for (let b = 0; b < slice.length; b++) {
-      const idx = start + b;
-      const pOffset = b * vocab;
-      let pred = 0;
-      for (let v = 1; v < vocab; v++) {
-        if (probsData[pOffset + v] > probsData[pOffset + pred]) pred = v;
-      }
-      predictions[idx] = pred;
-      confidences[idx] = probsData[pOffset + pred];
-      if (pred === targets[idx]) correctCount += 1;
+      for (let b = 0; b < slice.length; b++) {
+        const idx = start + b;
+        const pOffset = b * vocab;
+        let pred = 0;
+        for (let v = 1; v < vocab; v++) {
+          if (probsData[pOffset + v] > probsData[pOffset + pred]) pred = v;
+        }
+        predictions[idx] = pred;
+        confidences[idx] = probsData[pOffset + pred];
+        if (pred === targets[idx]) correctCount += 1;
 
-      const prof = new Array<number>(seqLen).fill(0);
-      const bAttnOffset = b * nLayers * nHeads * seqLen;
-      for (let l = 0; l < nLayers; l++) {
-        for (let h = 0; h < nHeads; h++) {
-          const rowStart = bAttnOffset + (l * nHeads + h) * seqLen;
-          for (let i = 0; i < seqLen; i++) {
-            const w = attnData[rowStart + i];
-            if (w > prof[i]) prof[i] = w;
+        const prof = new Array<number>(seqLen).fill(0);
+        const bAttnOffset = b * nLayers * nHeads * seqLen;
+        for (let l = 0; l < nLayers; l++) {
+          for (let h = 0; h < nHeads; h++) {
+            const rowStart = bAttnOffset + (l * nHeads + h) * seqLen;
+            for (let i = 0; i < seqLen; i++) {
+              const w = attnData[rowStart + i];
+              if (w > prof[i]) prof[i] = w;
+            }
           }
         }
+        const pSum = prof.reduce((a, x) => a + x, 0) || 1;
+        windowProfiles[idx] = prof.map((x) => x / pSum);
       }
-      const pSum = prof.reduce((a, x) => a + x, 0) || 1;
-      windowProfiles[idx] = prof.map((x) => x / pSum);
+    } finally {
+      inputTensor.dispose?.();
+      outputs.probs?.dispose?.();
+      outputs.attn_last?.dispose?.();
     }
 
     options?.onProgress?.(end, total);

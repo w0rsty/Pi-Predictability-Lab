@@ -3,12 +3,15 @@ import asyncio
 import inspect
 import json
 import os
+import re
 import secrets
+import threading
 import time
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
+import torch
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -18,7 +21,7 @@ from pydantic import BaseModel, Field
 from web.services.arena_service import generate_live_arena_session
 from web.services.backdoor_trainer import train_custom_backdoor_sync
 from web.services.mech_interp_service import run_multi_head_ablation_sync, run_xray_inspection_sync
-from web.services.model_registry import ModelRegistry, ROOT_DIR
+from web.services.model_registry import ROOT_DIR, ModelRegistry
 from web.services.safe_math import SafeMathError
 from web.services.sandbox_service import (
     analyze_cpu_part_sync,
@@ -31,6 +34,8 @@ from web.services.sandbox_service import (
 STATIC_DATA_PATH = ROOT_DIR / "web" / "frontend" / "public" / "data" / "lab_data.json"
 DIST_DIR = ROOT_DIR / "web" / "frontend" / "dist"
 LAB_API_TOKEN = os.getenv("LAB_API_TOKEN", "").strip()
+_LOCAL_ORIGIN_RE = re.compile(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$")
+_STATIC_CACHE: dict[str, Any] = {"sig": None, "data": None}
 
 
 def _get_lab_token() -> str:
@@ -40,16 +45,65 @@ def _get_lab_token() -> str:
     return LAB_API_TOKEN.strip()
 
 
-def verify_lab_token(x_lab_token: str | None = Header(default=None, alias="X-Lab-Token")) -> None:
-    """Проверяет заголовок X-Lab-Token при включённом LAB_API_TOKEN (защита удалённого туннеля)."""
+def verify_lab_token(
+    request: Request,
+    x_lab_token: str | None = Header(default=None, alias="X-Lab-Token"),
+) -> None:
+    """Проверяет X-Lab-Token и блокирует удалённый кросс-доменный POST в открытом режиме."""
     expected = _get_lab_token()
     if not expected:
+        if request.method.upper() == "POST":
+            origin = (request.headers.get("origin") or "").strip()
+            host = (request.headers.get("host") or "").strip()
+            same_origin = bool(host) and origin == f"{request.url.scheme}://{host}"
+            if origin and not same_origin and not _LOCAL_ORIGIN_RE.match(origin):
+                raise HTTPException(
+                    status_code=401,
+                    detail="Удалённый кросс-доменный POST требует задания LAB_API_TOKEN",
+                )
         return
     if not x_lab_token or not secrets.compare_digest(x_lab_token.strip(), expected):
         raise HTTPException(
             status_code=401,
             detail="Требуется корректный токен доступа (X-Lab-Token)",
         )
+
+
+async def _run_gpu_serialized(
+    registry: ModelRegistry,
+    timeout_s: float,
+    timeout_msg: str,
+    fn: Any,
+    *args: Any,
+    cancel_event: threading.Event | None = None,
+) -> Any:
+    try:
+        await asyncio.wait_for(registry.gpu_semaphore.acquire(), timeout=timeout_s)
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="GPU-мост занят другим расчётом, повторите через пару секунд",
+        ) from exc
+
+    def _run_locked() -> Any:
+        with registry.gpu_thread_lock:
+            return fn(*args)
+
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(_run_locked), timeout=timeout_s)
+    except TimeoutError as exc:
+        if cancel_event is not None:
+            cancel_event.set()
+        raise HTTPException(status_code=408, detail=timeout_msg) from exc
+    except torch.cuda.OutOfMemoryError as exc:
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        raise HTTPException(
+            status_code=503,
+            detail="Недостаточно видеопамяти GPU (CUDA OOM); уменьшите размер запроса",
+        ) from exc
+    finally:
+        registry.gpu_semaphore.release()
 
 
 class GenerateRequest(BaseModel):
@@ -165,8 +219,11 @@ app.add_middleware(CORSMiddleware, **_cors_kwargs)
 @app.middleware("http")
 async def add_private_network_access_header(request: Request, call_next):
     response = await call_next(request)
-    # Заголовок Chrome Private Network Access для связи https://*.github.io -> http://127.0.0.1:8000
-    if request.method == "OPTIONS" or request.headers.get("access-control-request-private-network") == "true":
+    # PNA-заголовок выдаём только при подтверждённом CORS-origin браузера
+    if (
+        "access-control-allow-origin" in response.headers
+        and (request.method == "OPTIONS" or request.headers.get("access-control-request-private-network") == "true")
+    ):
         response.headers["Access-Control-Allow-Private-Network"] = "true"
     return response
 
@@ -186,11 +243,22 @@ async def api_health(
     return payload
 
 
+def _read_cached_static_data() -> Any:
+    st = STATIC_DATA_PATH.stat()
+    sig = (st.st_mtime_ns, st.st_size)
+    if _STATIC_CACHE["sig"] == sig and _STATIC_CACHE["data"] is not None:
+        return _STATIC_CACHE["data"]
+    parsed = json.loads(STATIC_DATA_PATH.read_text(encoding="utf-8"))
+    _STATIC_CACHE["sig"] = sig
+    _STATIC_CACHE["data"] = parsed
+    return parsed
+
+
 @app.get("/api/static-data")
 async def api_static_data():
     if not STATIC_DATA_PATH.exists():
         raise HTTPException(status_code=404, detail="lab_data.json ещё не собран; запустите web/export_static_data.py")
-    data = await asyncio.to_thread(lambda: json.loads(STATIC_DATA_PATH.read_text(encoding="utf-8")))
+    data = await asyncio.to_thread(_read_cached_static_data)
     return JSONResponse(content=data)
 
 
@@ -224,7 +292,12 @@ async def api_sandbox_analyze(req: AnalyzeRequest, request: Request, _: None = D
     if np.any(digits < 0) or np.any(digits >= req.radix):
         raise HTTPException(status_code=400, detail=f"Все цифры должны быть в [0, {req.radix - 1}]")
     digits_u8 = digits.astype(np.uint8)
-    mask_u8 = np.asarray(req.mask, dtype=np.uint8) if req.mask is not None else None
+    mask_u8 = None
+    if req.mask is not None:
+        mask_arr = np.asarray(req.mask, dtype=np.int64)
+        if np.any((mask_arr != 0) & (mask_arr != 1)):
+            raise HTTPException(status_code=422, detail="Все значения mask должны быть 0 или 1")
+        mask_u8 = mask_arr.astype(np.uint8)
 
     try:
         cpu_out = await asyncio.wait_for(
@@ -239,11 +312,16 @@ async def api_sandbox_analyze(req: AnalyzeRequest, request: Request, _: None = D
     registry: ModelRegistry = request.app.state.registry
     neural_out: list[dict] = []
     if req.run_models:
-        async with registry.gpu_semaphore:
-            neural_out = await asyncio.wait_for(
-                asyncio.to_thread(eval_loaded_models_sync, registry, digits_u8, mask_u8, req.radix),
-                timeout=25.0,
-            )
+        neural_out = await _run_gpu_serialized(
+            registry,
+            25.0,
+            "Превышен таймаут нейросетевого анализа на GPU (25с)",
+            eval_loaded_models_sync,
+            registry,
+            digits_u8,
+            mask_u8,
+            req.radix,
+        )
 
     verdict = build_verdict(req.radix, cpu_out["stats"], cpu_out["ppm"], neural_out)
     return {
@@ -265,68 +343,59 @@ async def api_mech_interp_ablate(req: AblateRequest, request: Request, _: None =
             raise HTTPException(status_code=400, detail="Индексы голов должны быть в пределах layer=[0..2], head=[0..3]")
     registry: ModelRegistry = request.app.state.registry
     try:
-        async with registry.gpu_semaphore:
-            return await asyncio.wait_for(
-                asyncio.to_thread(
-                    run_multi_head_ablation_sync,
-                    registry,
-                    req.dataset,
-                    req.ablate_heads,
-                    req.max_windows,
-                ),
-                timeout=25.0,
-            )
+        return await _run_gpu_serialized(
+            registry,
+            25.0,
+            "Превышен таймаут GPU-абляции (25с)",
+            run_multi_head_ablation_sync,
+            registry,
+            req.dataset,
+            req.ablate_heads,
+            req.max_windows,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except TimeoutError as exc:
-        raise HTTPException(status_code=408, detail="Превышен таймаут GPU-абляции (25с)") from exc
 
 
 @app.post("/api/mech-interp/xray")
 async def api_mech_interp_xray(req: XRayRequest, request: Request, _: None = Depends(verify_lab_token)):
     registry: ModelRegistry = request.app.state.registry
     try:
-        async with registry.gpu_semaphore:
-            return await asyncio.wait_for(
-                asyncio.to_thread(
-                    run_xray_inspection_sync,
-                    registry,
-                    req.dataset,
-                    req.sample_idx,
-                    req.find_next_trigger,
-                    req.traj_steps,
-                    req.focus_layer,
-                    req.focus_head,
-                ),
-                timeout=20.0,
-            )
+        return await _run_gpu_serialized(
+            registry,
+            20.0,
+            "Превышен таймаут X-Ray анализа на GPU (20с)",
+            run_xray_inspection_sync,
+            registry,
+            req.dataset,
+            req.sample_idx,
+            req.find_next_trigger,
+            req.traj_steps,
+            req.focus_layer,
+            req.focus_head,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except TimeoutError as exc:
-        raise HTTPException(status_code=408, detail="Превышен таймаут X-Ray анализа на GPU (20с)") from exc
 
 
 @app.post("/api/arena/session")
 async def api_arena_session(req: ArenaSessionRequest, request: Request, _: None = Depends(verify_lab_token)):
     registry: ModelRegistry = request.app.state.registry
     try:
-        async with registry.gpu_semaphore:
-            return await asyncio.wait_for(
-                asyncio.to_thread(
-                    generate_live_arena_session,
-                    registry,
-                    req.dataset,
-                    req.n_rounds,
-                    req.seed,
-                ),
-                timeout=30.0,
-            )
+        return await _run_gpu_serialized(
+            registry,
+            30.0,
+            "Превышен таймаут генерации сессии Арены (30с)",
+            generate_live_arena_session,
+            registry,
+            req.dataset,
+            req.n_rounds,
+            req.seed,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except TimeoutError as exc:
-        raise HTTPException(status_code=408, detail="Превышен таймаут генерации сессии Арены (30с)") from exc
 
 
 @app.post("/api/sandbox/train-backdoor")
@@ -338,28 +407,28 @@ async def api_sandbox_train_backdoor(
     if req.lag_a == req.lag_b:
         raise HTTPException(status_code=400, detail="Лаги lag_a и lag_b должны различаться")
     registry: ModelRegistry = request.app.state.registry
+    cancel_event = threading.Event()
     try:
-        async with registry.gpu_semaphore:
-            return await asyncio.wait_for(
-                asyncio.to_thread(
-                    train_custom_backdoor_sync,
-                    registry.device,
-                    req.lag_a,
-                    req.lag_b,
-                    req.prev_threshold,
-                    req.coeff_a,
-                    req.coeff_b,
-                    req.coeff_const,
-                    req.length,
-                    req.epochs,
-                    req.seed,
-                ),
-                timeout=45.0,
-            )
+        return await _run_gpu_serialized(
+            registry,
+            45.0,
+            "Превышен таймаут экспресс-обучения детектора (45с)",
+            train_custom_backdoor_sync,
+            registry.device,
+            req.lag_a,
+            req.lag_b,
+            req.prev_threshold,
+            req.coeff_a,
+            req.coeff_b,
+            req.coeff_const,
+            req.length,
+            req.epochs,
+            req.seed,
+            cancel_event,
+            cancel_event=cancel_event,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except TimeoutError as exc:
-        raise HTTPException(status_code=408, detail="Превышен таймаут экспресс-обучения детектора (45с)") from exc
 
 
 @app.post("/api/sandbox/dream")
@@ -370,24 +439,21 @@ async def api_sandbox_dream(
 ):
     registry: ModelRegistry = request.app.state.registry
     try:
-        async with registry.gpu_semaphore:
-            return await asyncio.wait_for(
-                asyncio.to_thread(
-                    generate_dream_sync,
-                    registry,
-                    req.dataset,
-                    req.seed_tokens,
-                    req.steps,
-                    req.temperature,
-                    req.top_k,
-                    req.random_seed,
-                ),
-                timeout=30.0,
-            )
+        return await _run_gpu_serialized(
+            registry,
+            30.0,
+            "Превышен таймаут авторегрессионной генерации (30с)",
+            generate_dream_sync,
+            registry,
+            req.dataset,
+            req.seed_tokens,
+            req.steps,
+            req.temperature,
+            req.top_k,
+            req.random_seed,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except TimeoutError as exc:
-        raise HTTPException(status_code=408, detail="Превышен таймаут авторегрессионной генерации (30с)") from exc
 
 
 # Монтируем статическую сборку Vite последней, чтобы не перехватывать /api/*

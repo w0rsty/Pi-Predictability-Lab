@@ -8,7 +8,12 @@ import pandas as pd
 import torch
 
 from src.data_generator import get_or_create_dataset, load_config, seed_everything
-from src.dataset import SequenceWindowDataset, create_dataloaders, split_sequence_chronologically, verify_zero_leakage
+from src.dataset import (
+    SequenceWindowDataset,
+    create_dataloaders,
+    split_sequence_chronologically,
+    verify_zero_leakage,
+)
 from src.evaluator import probe_gru_hidden_dynamics, probe_transformer_attention
 from src.models import build_model, count_parameters
 from src.trainer import create_run_dir, resolve_device, train_model

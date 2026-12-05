@@ -1,5 +1,6 @@
 # Экспресс-обучение компактного DigitTransformer на кастомной 2-лаговой закладке (BYO-GPU)
 import math
+import threading
 import time
 from typing import Any
 
@@ -71,6 +72,7 @@ def train_custom_backdoor_sync(
     length: int = 32_000,
     epochs: int | None = None,
     seed: int = 42,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Обучает DigitTransformer (medium на GPU / light на CPU) на хронологическом сплите 75/5/20."""
     if lag_a == lag_b:
@@ -127,12 +129,17 @@ def train_custom_backdoor_sync(
     best_val_loss = float("inf")
     best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
 
+    eval_batch_size = 512
     for epoch in range(1, eff_epochs + 1):
+        if cancel_event is not None and cancel_event.is_set():
+            raise TimeoutError("Обучение детектора остановлено по таймауту")
         model.train()
         perm = torch.randperm(n_train, device=device)
         loss_sum = 0.0
         steps = 0
         for start in range(0, n_train, batch_size):
+            if cancel_event is not None and cancel_event.is_set():
+                raise TimeoutError("Обучение детектора остановлено по таймауту")
             b_idx = perm[start : start + batch_size]
             bx, by = x_tr[b_idx], y_tr[b_idx]
             optimizer.zero_grad(set_to_none=True)
@@ -149,8 +156,16 @@ def train_custom_backdoor_sync(
         scheduler.step()
 
         model.eval()
+        val_nll_sum = 0.0
+        val_count = 0
         with torch.no_grad(), torch.amp.autocast("cuda", enabled=use_cuda):
-            val_loss = float(F.cross_entropy(model(x_va), y_va).item())
+            for v_start in range(0, x_va.size(0), eval_batch_size):
+                v_logits = model(x_va[v_start : v_start + eval_batch_size]).float()
+                val_nll_sum += float(
+                    F.cross_entropy(v_logits, y_va[v_start : v_start + eval_batch_size], reduction="sum").item()
+                )
+                val_count += len(y_va[v_start : v_start + eval_batch_size])
+        val_loss = val_nll_sum / max(val_count, 1)
         train_loss = loss_sum / max(steps, 1)
         if val_loss <= best_val_loss:
             best_val_loss = val_loss
@@ -167,8 +182,12 @@ def train_custom_backdoor_sync(
     model.eval()
 
     with torch.no_grad():
-        logits_te = model(x_te)
-        preds_te = logits_te.argmax(dim=-1)
+        pred_chunks: list[torch.Tensor] = []
+        with torch.amp.autocast("cuda", enabled=use_cuda):
+            for t_start in range(0, x_te.size(0), eval_batch_size):
+                t_logits = model(x_te[t_start : t_start + eval_batch_size])
+                pred_chunks.append(t_logits.argmax(dim=-1))
+        preds_te = torch.cat(pred_chunks, dim=0)
         correct_mask = preds_te == y_te
         test_n = int(y_te.numel())
         overall_acc = float(correct_mask.float().mean().item())
@@ -179,10 +198,10 @@ def train_custom_backdoor_sync(
         unmasked_bool = m_te == 0
         unmasked_acc = float(correct_mask[unmasked_bool].float().mean().item()) if int(unmasked_bool.sum().item()) > 0 else overall_acc
 
-        # Профиль внимания с триггерных (или первых тестовых) окон:
-        # Берём максимум по головам и слоям после усреднения по выборке, чтобы чётко выделить специализированные лаги
+        # Профиль внимания с триггерных (или первых тестовых) окон
         probe_x = x_te[trig_bool][:128] if trig_count > 0 else x_te[:128]
-        _, stacked_attn = model(probe_x, return_attn=True)
+        with torch.amp.autocast("cuda", enabled=use_cuda):
+            _, stacked_attn = model(probe_x, return_attn=True)
         # stacked_attn: (B, n_layers, n_heads, 64, 64) -> last_row: (B, n_layers, n_heads, 64)
         last_row = stacked_attn[:, :, :, -1, :].mean(dim=0)  # (n_layers, n_heads, 64)
         mean_profile = last_row.mean(dim=(0, 1))
@@ -193,7 +212,7 @@ def train_custom_backdoor_sync(
         top_vals, top_pos = torch.topk(peak_norm, k=min(6, window_size))
         top_lags = [
             {"lag": int(window_size - int(p.item())), "weight": round(float(v.item()), 4)}
-            for v, p in zip(top_vals, top_pos)
+            for v, p in zip(top_vals, top_pos, strict=True)
         ]
 
     z_overall = compute_binomial_z_score(overall_acc, 10, test_n)

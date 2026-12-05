@@ -1,6 +1,5 @@
 # Генерация статических пресетов Logit Lens, Token Attribution и 3D PCA траекторий из чекпойнтов runs/
 import json
-from pathlib import Path
 from typing import Any
 
 import numpy as np

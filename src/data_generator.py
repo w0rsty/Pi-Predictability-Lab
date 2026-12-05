@@ -1,9 +1,9 @@
 # Генерация и кэширование последовательностей цифр (pi, константы, дроби, ГПСЧ, синтетические закладки)
 import hashlib
 import json
-import math
 import os
 import random
+import threading
 import time
 import warnings
 from dataclasses import dataclass
@@ -577,14 +577,14 @@ def _read_parent_sha256(data_dir: Path, parent_name: str) -> str | None:
 
 
 def _atomic_write_npy(path: Path, arr: np.ndarray) -> None:
-    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}.{threading.get_ident()}")
     with tmp_path.open("wb") as f:
         np.save(f, arr)
     os.replace(tmp_path, path)
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
-    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}.{threading.get_ident()}")
     tmp_path.write_text(text, encoding="utf-8")
     os.replace(tmp_path, path)
 
@@ -738,7 +738,8 @@ def get_or_create_dataset(
         spec.update(extra_params)
 
     target_length = int(length if length is not None else spec.get("default_length", config["data"]["default_length"]))
-    data_dir = Path(config["paths"]["data_dir"])
+    raw_data_dir = Path(config["paths"]["data_dir"])
+    data_dir = raw_data_dir if raw_data_dir.is_absolute() else (Path(__file__).resolve().parents[1] / raw_data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
     digits_path = data_dir / f"{name}_digits.npy"
     mask_path = data_dir / f"{name}_mask.npy"

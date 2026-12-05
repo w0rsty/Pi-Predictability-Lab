@@ -1,6 +1,6 @@
 # Тесты оркестратора connect_gpu: парсинг туннелей, Magic Link, fallback без подписки и автозапуск
-from pathlib import Path
 import urllib.parse
+from pathlib import Path
 
 import pytest
 

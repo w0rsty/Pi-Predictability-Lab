@@ -9,9 +9,20 @@
     ],
     "explained_variance_pc1_pc2": 0.358764,
     "explained_variance_pc1_3": 0.483507,
-    "delta_from_init_l2": 5.9727,
-    "cos_with_init_mean": 0.989601,
-    "delta_explained_variance_pc1_pc2": 0.386788,
+    "untrained_baseline_seeds": [
+      101,
+      102,
+      103,
+      104,
+      105
+    ],
+    "untrained_pc1_pc2_mean": 0.321548,
+    "untrained_pc1_pc2_std": 0.005499,
+    "untrained_adj_0_to_8_diff_mean": -0.019313,
+    "untrained_adj_0_to_8_diff_std": 0.044516,
+    "delta_from_init_l2": 26.8611,
+    "cos_with_init_mean": -0.003604,
+    "delta_explained_variance_pc1_pc2": 0.359289,
     "adjacent_cosine_0_to_8": 0.060427,
     "cosine_9_to_0": -0.126006,
     "adjacent_cosine_mod10_mean": 0.041784,
@@ -77,7 +88,11 @@
         4.6051201820373535,
         -2.4045000076293945
       ]
-    ]
+    ],
+    "adj_0_to_8_perm_p_holm": 0.61104,
+    "adj_0_to_8_sig_holm": false,
+    "adj_mod10_perm_p_holm": 0.950004,
+    "adj_mod10_sig_holm": false
   },
   "e_cf": {
     "d_model": 96,
@@ -89,9 +104,20 @@
     ],
     "explained_variance_pc1_pc2": 0.330711,
     "explained_variance_pc1_3": 0.459721,
-    "delta_from_init_l2": 3.9202,
-    "cos_with_init_mean": 0.995256,
-    "delta_explained_variance_pc1_pc2": 0.49352,
+    "untrained_baseline_seeds": [
+      101,
+      102,
+      103,
+      104,
+      105
+    ],
+    "untrained_pc1_pc2_mean": 0.327772,
+    "untrained_pc1_pc2_std": 0.017144,
+    "untrained_adj_0_to_8_diff_mean": 0.003273,
+    "untrained_adj_0_to_8_diff_std": 0.035947,
+    "delta_from_init_l2": 30.2421,
+    "cos_with_init_mean": 0.023927,
+    "delta_explained_variance_pc1_pc2": 0.329605,
     "adjacent_cosine_0_to_8": 0.084195,
     "cosine_9_to_0": -0.091074,
     "adjacent_cosine_mod10_mean": 0.066668,
@@ -161,7 +187,11 @@
         1.4797300100326538,
         0.08533000200986862
       ]
-    ]
+    ],
+    "adj_0_to_8_perm_p_holm": 0.119188,
+    "adj_0_to_8_sig_holm": false,
+    "adj_mod10_perm_p_holm": 0.329968,
+    "adj_mod10_sig_holm": false
   },
   "champernowne": {
     "d_model": 96,
@@ -173,9 +203,20 @@
     ],
     "explained_variance_pc1_pc2": 0.314694,
     "explained_variance_pc1_3": 0.447159,
-    "delta_from_init_l2": 3.0416,
-    "cos_with_init_mean": 0.997017,
-    "delta_explained_variance_pc1_pc2": 0.532273,
+    "untrained_baseline_seeds": [
+      101,
+      102,
+      103,
+      104,
+      105
+    ],
+    "untrained_pc1_pc2_mean": 0.321548,
+    "untrained_pc1_pc2_std": 0.005499,
+    "untrained_adj_0_to_8_diff_mean": -0.019313,
+    "untrained_adj_0_to_8_diff_std": 0.044516,
+    "delta_from_init_l2": 29.3596,
+    "cos_with_init_mean": -0.001467,
+    "delta_explained_variance_pc1_pc2": 0.31518,
     "adjacent_cosine_0_to_8": 0.069884,
     "cosine_9_to_0": -0.084461,
     "adjacent_cosine_mod10_mean": 0.05445,
@@ -241,7 +282,11 @@
         3.8899800777435303,
         -2.369349956512451
       ]
-    ]
+    ],
+    "adj_0_to_8_perm_p_holm": 0.09549,
+    "adj_0_to_8_sig_holm": false,
+    "adj_mod10_perm_p_holm": 0.256475,
+    "adj_mod10_sig_holm": false
   },
   "rational_1_999983": {
     "d_model": 96,
@@ -253,9 +298,20 @@
     ],
     "explained_variance_pc1_pc2": 0.321602,
     "explained_variance_pc1_3": 0.458061,
-    "delta_from_init_l2": 5.8986,
-    "cos_with_init_mean": 0.982612,
-    "delta_explained_variance_pc1_pc2": 0.401688,
+    "untrained_baseline_seeds": [
+      101,
+      102,
+      103,
+      104,
+      105
+    ],
+    "untrained_pc1_pc2_mean": 0.321548,
+    "untrained_pc1_pc2_std": 0.005499,
+    "untrained_adj_0_to_8_diff_mean": -0.019313,
+    "untrained_adj_0_to_8_diff_std": 0.044516,
+    "delta_from_init_l2": 29.7627,
+    "cos_with_init_mean": -0.002812,
+    "delta_explained_variance_pc1_pc2": 0.321972,
     "adjacent_cosine_0_to_8": 0.139995,
     "cosine_9_to_0": -0.124227,
     "adjacent_cosine_mod10_mean": 0.113573,
@@ -321,7 +377,11 @@
         -6.532470226287842,
         1.8791099786758423
       ]
-    ]
+    ],
+    "adj_0_to_8_perm_p_holm": 0.0006,
+    "adj_0_to_8_sig_holm": true,
+    "adj_mod10_perm_p_holm": 0.0006,
+    "adj_mod10_sig_holm": true
   },
   "rational_1_97": {
     "d_model": 96,
@@ -333,9 +393,20 @@
     ],
     "explained_variance_pc1_pc2": 0.332965,
     "explained_variance_pc1_3": 0.458256,
-    "delta_from_init_l2": 0.8089,
-    "cos_with_init_mean": 0.999862,
-    "delta_explained_variance_pc1_pc2": 0.395999,
+    "untrained_baseline_seeds": [
+      101,
+      102,
+      103,
+      104,
+      105
+    ],
+    "untrained_pc1_pc2_mean": 0.321548,
+    "untrained_pc1_pc2_std": 0.005499,
+    "untrained_adj_0_to_8_diff_mean": -0.019313,
+    "untrained_adj_0_to_8_diff_std": 0.044516,
+    "delta_from_init_l2": 30.4996,
+    "cos_with_init_mean": -0.001793,
+    "delta_explained_variance_pc1_pc2": 0.333465,
     "adjacent_cosine_0_to_8": 0.034096,
     "cosine_9_to_0": -0.120317,
     "adjacent_cosine_mod10_mean": 0.018655,
@@ -401,7 +472,11 @@
         5.697279930114746,
         2.787179946899414
       ]
-    ]
+    ],
+    "adj_0_to_8_perm_p_holm": 0.61104,
+    "adj_0_to_8_sig_holm": false,
+    "adj_mod10_perm_p_holm": 0.950004,
+    "adj_mod10_sig_holm": false
   },
   "memorization_10k_heavy": {
     "d_model": 192,
@@ -413,9 +488,20 @@
     ],
     "explained_variance_pc1_pc2": 0.272401,
     "explained_variance_pc1_3": 0.403217,
-    "delta_from_init_l2": 0.8927,
-    "cos_with_init_mean": 0.999917,
-    "delta_explained_variance_pc1_pc2": 0.385914,
+    "untrained_baseline_seeds": [
+      101,
+      102,
+      103,
+      104,
+      105
+    ],
+    "untrained_pc1_pc2_mean": 0.295521,
+    "untrained_pc1_pc2_std": 0.010227,
+    "untrained_adj_0_to_8_diff_mean": 0.008735,
+    "untrained_adj_0_to_8_diff_std": 0.025616,
+    "delta_from_init_l2": 42.8352,
+    "cos_with_init_mean": -0.029287,
+    "delta_explained_variance_pc1_pc2": 0.271769,
     "adjacent_cosine_0_to_8": 0.005347,
     "cosine_9_to_0": 0.084817,
     "adjacent_cosine_mod10_mean": 0.013294,
@@ -481,6 +567,10 @@
         7.312650203704834,
         -2.684119939804077
       ]
-    ]
+    ],
+    "adj_0_to_8_perm_p_holm": 0.61104,
+    "adj_0_to_8_sig_holm": false,
+    "adj_mod10_perm_p_holm": 0.950004,
+    "adj_mod10_sig_holm": false
   }
 }

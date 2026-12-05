@@ -12,7 +12,7 @@ from src.dataset import split_sequence_chronologically
 from src.evaluator import wilson_ci
 from src.mech_interp_xray import analyze_xray_sample
 from src.models import DigitTransformer
-from web.services.model_registry import ModelRegistry, ROOT_DIR
+from web.services.model_registry import ROOT_DIR, ModelRegistry
 
 
 @torch.no_grad()
@@ -104,7 +104,7 @@ def run_multi_head_ablation_sync(
     attn_prof = (attn_profile_sum / max(attn_count, 1)).tolist() if attn_profile_sum is not None else []
     return {
         "dataset": dataset,
-        "ablate_heads": [[int(l), int(h)] for l, h in ablate_heads],
+        "ablate_heads": [[int(layer_i), int(head_i)] for layer_i, head_i in ablate_heads],
         "num_windows": int(n_win),
         "baseline_acc": round(b_acc, 6),
         "ablated_acc": round(a_acc, 6),

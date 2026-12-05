@@ -1,3 +1,5 @@
+import { computeBrowserPpmC } from "./ppmBrowser";
+
 export interface RationalResult {
   digits: number[];
   period: number | null;
@@ -17,6 +19,8 @@ export interface BrowserStatsResult {
   shannonLimitBits: number;
   markovK1Acc: number;
   markovK1Bits: number;
+  ppmAcc: number;
+  ppmBits: number;
   uniqueK2Ratio: number;
   uniqueK3Ratio: number;
 }
@@ -268,6 +272,8 @@ export function analyzeDigitsInBrowser(digits: number[], radix: number): Browser
     }
   }
 
+  const ppm = computeBrowserPpmC(digits, radix, 6);
+
   const k2 = new Set<number>();
   const k3 = new Set<number>();
   for (let i = 0; i + 2 < n; i++) {
@@ -287,6 +293,8 @@ export function analyzeDigitsInBrowser(digits: number[], radix: number): Browser
     shannonLimitBits,
     markovK1Acc: testN > 0 ? correct / testN : 0,
     markovK1Bits: testN > 0 ? ceSum / testN / Math.LN2 : shannonLimitBits,
+    ppmAcc: ppm.ppmAcc,
+    ppmBits: ppm.ppmBits,
     uniqueK2Ratio: k2.size / Math.pow(radix, 2),
     uniqueK3Ratio: k3.size / Math.min(Math.pow(radix, 3), Math.max(n - 2, 1)),
   };

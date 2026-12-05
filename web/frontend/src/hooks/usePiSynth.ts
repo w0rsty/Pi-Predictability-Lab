@@ -492,6 +492,8 @@ export function usePiSynth() {
   const [chordMode, setChordMode] = useState<boolean>(false);
   const [sustain, setSustain] = useState<boolean>(true);
   const [harmonyPad, setHarmonyPad] = useState<boolean>(true);
+  const [phrasing, setPhrasing] = useState<boolean>(true);
+  const [octaveShift, setOctaveShift] = useState<-1 | 0 | 1>(0);
   const [bpm, setBpm] = useState<number>(126);
   const [volume, setVolume] = useState<number>(0.48);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -516,11 +518,11 @@ export function usePiSynth() {
       master.gain.value = volume;
 
       const compressor = ctx.createDynamicsCompressor();
-      compressor.threshold.setValueAtTime(-16, ctx.currentTime);
-      compressor.knee.setValueAtTime(16, ctx.currentTime);
-      compressor.ratio.setValueAtTime(4, ctx.currentTime);
-      compressor.attack.setValueAtTime(0.005, ctx.currentTime);
-      compressor.release.setValueAtTime(0.22, ctx.currentTime);
+      compressor.threshold.setValueAtTime(-14, ctx.currentTime);
+      compressor.knee.setValueAtTime(12, ctx.currentTime);
+      compressor.ratio.setValueAtTime(6, ctx.currentTime);
+      compressor.attack.setValueAtTime(0.003, ctx.currentTime);
+      compressor.release.setValueAtTime(0.18, ctx.currentTime);
 
       const dryBus = ctx.createGain();
       dryBus.gain.value = 0.85;
@@ -598,8 +600,17 @@ export function usePiSynth() {
   }, [playMode, sustain]);
 
   const playNote = useCallback(
-    (digit: number, isBackdoorTrigger = false) => {
+    (
+      digit: number,
+      isBackdoorTrigger = false,
+      opts?: { gainScale?: number; tailScale?: number; restOnly?: boolean },
+    ) => {
       const safeDigit = Math.abs(digit) % 10;
+      if (opts?.restOnly) {
+        setActiveDigit(safeDigit);
+        setIsTriggerPulse(false);
+        return;
+      }
       const route = ensureRoute();
       if (!route) return;
 
@@ -616,15 +627,18 @@ export function usePiSynth() {
       }
 
       const freqs = SCALE_FREQS[scale];
-      const baseFreq = freqs[safeDigit] ?? 440;
+      const octMult = Math.pow(2, octaveShift);
+      const baseFreq = (freqs[safeDigit] ?? 440) * octMult;
       const speedScale = bpm > 190 ? 0.72 : 1.0;
-      const tailSec = (sustain ? 1.55 : 0.55) * speedScale;
+      const dynGain = opts?.gainScale ?? 1.0;
+      const dynTail = opts?.tailScale ?? 1.0;
+      const tailSec = (sustain ? 1.55 : 0.55) * speedScale * dynTail;
 
       if (chordMode && timbre !== "bass") {
         // Консонантное трёзвучие (ступени d, d+2, d+4) с живым арпеджио 14 мс
         const steps = [safeDigit, (safeDigit + 2) % 10, (safeDigit + 4) % 10];
         steps.forEach((st, idx) => {
-          const f = freqs[st] ?? baseFreq;
+          const f = (freqs[st] ?? baseFreq / octMult) * octMult;
           triggerMelodicVoice(
             route,
             idx > 0 && f <= baseFreq ? f * 2 : f,
@@ -632,17 +646,17 @@ export function usePiSynth() {
             timbre,
             now + idx * 0.014,
             tailSec * (idx === 0 ? 1.05 : 0.92),
-            idx === 0 ? 0.85 : 0.62,
+            (idx === 0 ? 0.85 : 0.62) * dynGain,
             false,
           );
         });
       } else {
-        triggerMelodicVoice(route, baseFreq, safeDigit, timbre, now, tailSec, 1.0, false);
+        triggerMelodicVoice(route, baseFreq, safeDigit, timbre, now, tailSec, dynGain, false);
       }
 
       noteCountRef.current += 1;
       if (harmonyPad && timbre !== "bass" && noteCountRef.current % 4 === 1) {
-        triggerMelodicVoice(route, baseFreq, safeDigit, "bass", now, 1.9, 0.55, false);
+        triggerMelodicVoice(route, baseFreq, safeDigit, "bass", now, 1.9, 0.55 * dynGain, false);
       }
 
       if (isBackdoorTrigger) {
@@ -659,7 +673,7 @@ export function usePiSynth() {
         drums: isBackdoorTrigger,
       });
     },
-    [bpm, chordMode, ensureRoute, harmonyPad, playMode, scale, sustain, timbre],
+    [bpm, chordMode, ensureRoute, harmonyPad, octaveShift, playMode, scale, sustain, timbre],
   );
 
   const playEnsembleTick = useCallback(
@@ -673,6 +687,7 @@ export function usePiSynth() {
       const subStep = payload.step % 16;
       const sixteenthSec = Math.max(0.06, 60 / Math.max(70, bpm) / (isBc ? 2 : 1));
       const freqs = SCALE_FREQS[scale];
+      const octMult = Math.pow(2, octaveShift);
 
       let hitLead = false;
       let hitGuitar = false;
@@ -682,7 +697,7 @@ export function usePiSynth() {
 
       if (payload.lead && !payload.lead.muted) {
         const d = Math.abs(payload.lead.digit) % 10;
-        const f = freqs[d] ?? 440;
+        const f = (freqs[d] ?? 440) * octMult;
         const leadVoice: Exclude<SynthTimbre, "drums"> =
           timbre === "guitar" || timbre === "bass" || timbre === "drums" ? "felt" : timbre;
         const leadPlays = !isBc || subStep % 2 === 0 || payload.lead.trigger;
@@ -690,7 +705,7 @@ export function usePiSynth() {
           if (chordMode && !isBc) {
             const steps = [d, (d + 2) % 10, (d + 4) % 10];
             steps.forEach((st, idx) => {
-              const cf = freqs[st] ?? f;
+              const cf = (freqs[st] ?? f / octMult) * octMult;
               triggerMelodicVoice(
                 route,
                 idx > 0 && cf <= f ? cf * 2 : cf,
@@ -727,7 +742,7 @@ export function usePiSynth() {
         const rawD = Math.abs(payload.guitar.digit);
         const d = rawD % 10;
         const isSep = rawD === 10;
-        const baseF = freqs[d] ?? 392;
+        const baseF = (freqs[d] ?? 392) * octMult;
         const gFreq = isSep ? baseF * 2 : baseF;
         if (!isBc || subStep % 2 === 1 || isSep) {
           triggerMelodicVoice(
@@ -828,7 +843,7 @@ export function usePiSynth() {
         drums: hitDrums,
       });
     },
-    [bpm, chordMode, ensureRoute, playMode, scale, sustain, timbre],
+    [bpm, chordMode, ensureRoute, octaveShift, playMode, scale, sustain, timbre],
   );
 
   useEffect(() => {
@@ -853,6 +868,10 @@ export function usePiSynth() {
     setSustain,
     harmonyPad,
     setHarmonyPad,
+    phrasing,
+    setPhrasing,
+    octaveShift,
+    setOctaveShift,
     bpm,
     setBpm,
     volume,

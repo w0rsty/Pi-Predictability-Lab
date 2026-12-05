@@ -9,9 +9,20 @@ import numpy as np
 import pandas as pd
 import torch
 
-from src.baselines import evaluate_uniform_baseline, fit_and_evaluate_lightgbm, fit_and_evaluate_markov, fit_and_evaluate_ppm
+from src.baselines import (
+    evaluate_uniform_baseline,
+    fit_and_evaluate_lightgbm,
+    fit_and_evaluate_markov,
+    fit_and_evaluate_ppm,
+)
 from src.data_generator import get_or_create_dataset, load_config, seed_everything
-from src.dataset import ChronologicalSplit, SequenceWindowDataset, create_dataloaders, split_sequence_chronologically, verify_zero_leakage
+from src.dataset import (
+    ChronologicalSplit,
+    SequenceWindowDataset,
+    create_dataloaders,
+    split_sequence_chronologically,
+    verify_zero_leakage,
+)
 from src.evaluator import compute_binomial_z_score, compute_mcnemar_exact, wilson_ci
 from src.exp_utils import (
     CANONICAL_TO_ARCH,
@@ -105,7 +116,7 @@ def _train_missing_bases(
 ) -> None:
     seed, window_size = int(config["seed"]), int(config["data"]["default_window_size"])
     batch_size, num_workers = int(config["training"]["batch_size"]), int(config["training"].get("num_workers", 4))
-    for ds_name, base_label, radix in EXP3_BASES:
+    for ds_name, _base_label, radix in EXP3_BASES:
         split = splits[ds_name]
         n_eval = len(split.test_digits) - window_size
         if (ds_name, "Uniform") not in records:

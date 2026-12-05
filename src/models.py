@@ -178,7 +178,8 @@ class DigitCNN(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # Нет позиционных эмбеддингов -> сдвиговая инвариантность: на локальном Tier 2 помогает, а на Tier 1 / champernowne мешает
+        # Нет позиционных эмбеддингов -> сдвиговая инвариантность; при kernel=2 и dilations=(1,2,8,16)
+        # рецептивное поле 1 + 1 + 2 + 8 + 16 = 28 токенов (27 шагов назад < периода 50 в Tier 1)
         # x: (B, L) -> h: (B, C, L)
         h = self.embedding(x).transpose(1, 2).contiguous()
         for block in self.blocks:
@@ -343,6 +344,7 @@ class CausalTransformerBlock(nn.Module):
         return_attn: bool = False,
         ablate_heads: set[int] | list[int] | tuple[int, ...] | None = None,
         rope_cos_sin: tuple[torch.Tensor, torch.Tensor] | None = None,
+        ablation_mode: str = "zero",
     ) -> tuple[torch.Tensor, torch.Tensor | None]:
         bsz, seq_len, _ = x.shape
         normed = self.ln1(x)
@@ -388,13 +390,19 @@ class CausalTransformerBlock(nn.Module):
             attn_probs = F.dropout(attn_weights, p=self.dropout, training=self.training)
             attn_out = attn_probs.to(v.dtype) @ v
 
-        # По-головая нулевая абляция (Causal Head Ablation) без изменения весов модели
+        # По-головая абляция (zero или batch mean) без изменения весов модели
         if ablate_heads:
-            head_mask = torch.ones((1, self.n_heads, 1, 1), dtype=attn_out.dtype, device=attn_out.device)
-            for h_idx in ablate_heads:
-                if 0 <= int(h_idx) < self.n_heads:
-                    head_mask[0, int(h_idx), 0, 0] = 0.0
-            attn_out = attn_out * head_mask
+            if ablation_mode == "mean":
+                attn_out = attn_out.clone()
+                for h_idx in ablate_heads:
+                    if 0 <= int(h_idx) < self.n_heads:
+                        attn_out[:, int(h_idx), :, :] = attn_out[:, int(h_idx), :, :].mean(dim=0, keepdim=True)
+            else:
+                head_mask = torch.ones((1, self.n_heads, 1, 1), dtype=attn_out.dtype, device=attn_out.device)
+                for h_idx in ablate_heads:
+                    if 0 <= int(h_idx) < self.n_heads:
+                        head_mask[0, int(h_idx), 0, 0] = 0.0
+                attn_out = attn_out * head_mask
 
         attn_out = attn_out.transpose(1, 2).contiguous().view(bsz, seq_len, self.d_model)
         x = x + self.drop1(self.out_proj(attn_out))
@@ -462,12 +470,21 @@ class DigitTransformer(nn.Module):
         )
         self.ln_f = nn.LayerNorm(d_model)
         self.head = nn.Linear(d_model, self.radix, bias=False)
+        # Калиброванная GPT-инициализация N(0, 0.02) до weight tying держит стартовый loss около ln(radix)
+        self.apply(self._init_weights)
         # Weight Tying: входная таблица цифр и выходная проекция делят одни и те же веса
         self.head.weight = self.token_emb.weight
 
         # Маска нужна только при return_attn=True; при обучении SDPA строит её сам внутри ядра
         bool_mask = torch.triu(torch.ones(self.max_len, self.max_len, dtype=torch.bool), diagonal=1)
         self.register_buffer("causal_bool_mask", bool_mask, persistent=False)
+
+    @staticmethod
+    def _init_weights(module: nn.Module) -> None:
+        if isinstance(module, (nn.Linear, nn.Embedding)):
+            nn.init.normal_(module.weight, mean=0.0, std=0.02)
+            if isinstance(module, nn.Linear) and module.bias is not None:
+                nn.init.zeros_(module.bias)
 
     def _encode_inputs(self, x: torch.Tensor) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
         seq_len = x.size(1)
@@ -496,8 +513,9 @@ class DigitTransformer(nn.Module):
         x: torch.Tensor,
         ablate_heads: list[tuple[int, int]] | set[tuple[int, int]] | dict[int, list[int]] | None = None,
         return_attn: bool = False,
+        ablation_mode: str = "zero",
     ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
-        """Прямой проход с обнулением указанных голов внимания (layer_idx, head_idx)."""
+        """Прямой проход с обнулением или mean-заменой указанных голов внимания (layer_idx, head_idx)."""
         seq_len = x.size(1)
         layer_map: dict[int, list[int]] = {}
         if isinstance(ablate_heads, dict):
@@ -518,6 +536,7 @@ class DigitTransformer(nn.Module):
                 return_attn=return_attn,
                 ablate_heads=layer_map.get(l_idx),
                 rope_cos_sin=rope_pair,
+                ablation_mode=ablation_mode,
             )
             if return_attn and attn_w is not None:
                 attn_layers.append(attn_w)

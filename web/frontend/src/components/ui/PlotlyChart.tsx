@@ -31,29 +31,42 @@ export function PlotlyChart({
   height = 360,
 }: PlotlyChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const plotlyModRef = useRef<PlotlyModule | null>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    let plotlyRef: PlotlyModule | null = null;
     const node = containerRef.current;
     if (!node) return;
 
-    void loadPlotly().then((mod) => {
-      if (cancelled || !containerRef.current) return;
-      plotlyRef = mod;
-      const Plotly = (mod.default ?? mod) as unknown as typeof import("plotly.js");
-      const fullLayout = buildPlotlyLayout(theme, { height, ...layout });
-      const fullConfig = { ...PLOTLY_CONFIG, ...config };
-      void Plotly.react(containerRef.current, data, fullLayout, fullConfig).then(() => {
+    void loadPlotly()
+      .then((mod) => {
+        if (cancelled || !containerRef.current) return;
+        plotlyModRef.current = mod;
+        const Plotly = (mod.default ?? mod) as unknown as typeof import("plotly.js");
+        const fullLayout = buildPlotlyLayout(theme, { height, ...layout });
+        const fullConfig = { ...PLOTLY_CONFIG, ...config };
+        return Plotly.react(containerRef.current, data, fullLayout, fullConfig);
+      })
+      .then(() => {
+        if (!cancelled) setReady(true);
+      })
+      .catch(() => {
         if (!cancelled) setReady(true);
       });
-    });
 
     return () => {
       cancelled = true;
-      if (plotlyRef && node) {
-        const Plotly = (plotlyRef.default ?? plotlyRef) as unknown as typeof import("plotly.js");
+    };
+  }, [data, layout, config, theme, height]);
+
+  // Освобождаем WebGL/DOM ресурсы Plotly только при реальном размонтировании компонента
+  useEffect(() => {
+    const node = containerRef.current;
+    return () => {
+      const mod = plotlyModRef.current;
+      if (mod && node) {
+        const Plotly = (mod.default ?? mod) as unknown as typeof import("plotly.js");
         try {
           Plotly.purge(node);
         } catch {
@@ -61,15 +74,17 @@ export function PlotlyChart({
         }
       }
     };
-  }, [data, layout, config, theme, height]);
+  }, []);
 
   useEffect(() => {
     const node = containerRef.current;
     if (!node || typeof ResizeObserver === "undefined") return;
+    let rafId = 0;
     const ro = new ResizeObserver(() => {
-      if (!plotlyPromise) return;
-      void plotlyPromise.then((mod) => {
-        if (!containerRef.current) return;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const mod = plotlyModRef.current;
+        if (!mod || !containerRef.current) return;
         const Plotly = (mod.default ?? mod) as unknown as typeof import("plotly.js");
         try {
           Plotly.Plots.resize(containerRef.current);
@@ -79,7 +94,10 @@ export function PlotlyChart({
       });
     });
     ro.observe(node);
-    return () => ro.disconnect();
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, []);
 
   return (

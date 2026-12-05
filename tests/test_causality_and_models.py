@@ -280,3 +280,29 @@ def test_exp5_load_checkpoint_model_raw_state_dict(tmp_path) -> None:
     x = torch.randint(0, 10, (2, 16), dtype=torch.long)
     m.eval()
     assert torch.allclose(m(x), loaded(x), atol=1e-6)
+
+
+def test_digit_transformer_initial_loss_calibrated() -> None:
+    import math
+
+    torch.manual_seed(42)
+    for radix in (2, 10, 16):
+        m = DigitTransformer(radix=radix, window_size=32, size_tier="light", dropout=0.0).eval()
+        x = torch.randint(0, radix, (128, 32), dtype=torch.long)
+        y = torch.randint(0, radix, (128,), dtype=torch.long)
+        with torch.no_grad():
+            loss = float(torch.nn.functional.cross_entropy(m(x), y).item())
+        target = math.log(radix)
+        assert target - 0.15 < loss < target + 0.25, f"radix={radix}: init CE={loss:.4f} vs ln(radix)={target:.4f}"
+
+
+def test_infer_cnn_norm_type_compat() -> None:
+    from src.exp_utils import infer_cnn_norm_type_from_state_dict
+
+    for norm_t in ("batchnorm", "layernorm"):
+        m = build_model("cnn", radix=10, window_size=32, size_tier="light", norm_type=norm_t)
+        sd = m.state_dict()
+        detected = infer_cnn_norm_type_from_state_dict(sd)
+        assert detected == norm_t
+        reloaded = build_model("cnn", radix=10, window_size=32, size_tier="light", norm_type=detected)
+        reloaded.load_state_dict(sd)

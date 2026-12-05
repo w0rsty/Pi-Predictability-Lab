@@ -52,6 +52,10 @@ def ks_uniformity_blocks(digits: np.ndarray, radix: int, alpha: float = 0.05) ->
         block_size = max(1, int(math.ceil(20 / math.log2(radix))))
 
     n_blocks = len(digits) // block_size
+    if n_blocks < 10 and len(digits) >= 20:
+        # На коротких двоичных выборках (100..239 бит) сжимаем блок, чтобы осталось минимум 10 блоков
+        block_size = max(1, len(digits) // 10)
+        n_blocks = len(digits) // block_size
     if n_blocks < 10:
         raise ValueError("Слишком короткая последовательность для блочного KS-теста")
 
@@ -98,8 +102,8 @@ def autocorrelation_function(digits: np.ndarray, max_lag: int = 64) -> dict[str,
     conf_bound_bonferroni = float(stats.norm.ppf(1.0 - 0.05 / (2.0 * eff_lag)) / math.sqrt(n))
     abs_vals = [abs(v) for v in acf_values]
     max_idx = int(np.argmax(abs_vals))
-    significant_lags_raw = [lag for lag, val in zip(lags, acf_values) if abs(val) > conf_bound_raw]
-    significant_lags_bonferroni = [lag for lag, val in zip(lags, acf_values) if abs(val) > conf_bound_bonferroni]
+    significant_lags_raw = [lag for lag, val in zip(lags, acf_values, strict=True) if abs(val) > conf_bound_raw]
+    significant_lags_bonferroni = [lag for lag, val in zip(lags, acf_values, strict=True) if abs(val) > conf_bound_bonferroni]
 
     return {
         "acf_lags": lags,

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-28T12:32:17.275665+00:00",
+  "generated_at": "2026-12-04T21:45:22.092563+00:00",
   "opset": 17,
   "models": {
     "true_pi": {
@@ -32,7 +32,7 @@
       "size_bytes": 968152,
       "max_abs_diff_probs": 7.450580596923828e-08,
       "max_abs_diff_attn": 4.76837158203125e-07,
-      "source_checkpoint": "runs/exp5_mech_interp_2026-11-27_16-57-14/checkpoints/transformer_csprng_backdoor.pt"
+      "source_checkpoint": "runs/exp5_mech_interp_controls_2026-12-03_00-54-17/checkpoints/transformer_csprng_backdoor.pt"
     },
     "champernowne": {
       "key": "champernowne",
